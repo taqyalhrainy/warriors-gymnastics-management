@@ -204,7 +204,9 @@ function ChatThread({ parentId, actorId, name, parentMode, language, c, onBack, 
             <article className={`chat-message${mine ? ' is-mine' : ''}${item.kind === 'notification-response' ? ' is-notification-reply' : ''}`}>
               {!item.deletedAt && item.kind === 'notification-response' && <div className="chat-reply-context">
                 <span>↩ {c.reply}</span>
-                {original ? <Link to={`${parentMode ? '/parent' : ''}/notifications/${original._id}`}><strong>{original.title}</strong><p>{original.message}</p><small>{c.original} ↗</small></Link> : <small>{c.unavailable}</small>}
+                {original?.deletedAt && parentMode
+                  ? <small>{language === 'ar' ? 'حذف الأدمن الرسالة' : 'The admin deleted this message'}</small>
+                  : original ? <Link to={`${parentMode ? '/parent' : ''}/notifications/${original._id}`}><strong>{original.title}</strong><p>{original.message}</p><small>{c.original} ↗</small></Link> : <small>{c.unavailable}</small>}
               </div>}
               <div className={`chat-bubble${item.deletedAt ? ' is-deleted' : ''}`}>{item.deletedAt ? <p>{d.deleted}</p> : <>{item.reaction && <span className="chat-inline-reaction" aria-label={c.reaction}>{item.reaction}</span>}{item.attachment?.kind && <ChatMedia parentId={parentId} item={item} language={language} />}{item.text && <p dir="auto">{item.text}</p>}</>}</div>
               <div className="chat-message-meta"><time dateTime={item.createdAt}>{formatTime(item.createdAt, language)}</time>{mine && !item.deletedAt && item.kind === 'message' && <span>{item.readAt ? c.seen : c.sent}</span>}{!item.deletedAt && String(item.senderUserId) === String(actorId) && <button type="button" className="chat-delete-button" onClick={() => setConfirmDelete(item.key)} aria-label={d.remove}>{d.remove}</button>}</div>

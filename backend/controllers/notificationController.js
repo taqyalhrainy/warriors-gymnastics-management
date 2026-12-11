@@ -323,16 +323,30 @@ const getNotifications = async (req, res, next) => {
       query,
       limit ? Notification.countDocuments(filter) : Promise.resolve(null)
     ]);
+    const visibleNotifications = req.user.role === 'parent'
+      ? notifications.map((notification) => {
+        const item = notification.toObject ? notification.toObject() : notification;
+        if (!item.deletedAt) return item;
+        return {
+          ...item,
+          title: 'The admin deleted this message',
+          message: '',
+          attachmentId: null,
+          deletedBy: undefined,
+          response: null
+        };
+      })
+      : notifications;
     if (limit) {
       return res.json({
-        items: notifications,
+        items: visibleNotifications,
         total,
         page,
         limit,
         hasMore: skip + notifications.length < total
       });
     }
-    res.json(notifications);
+    res.json(visibleNotifications);
   } catch (error) {
     next(error);
   }
@@ -454,6 +468,7 @@ const saveParentNotificationResponse = async (req, res, next) => {
     if (String(notification.recipientUserId) !== String(req.user._id)) {
       return res.status(403).json({ message: 'Forbidden.' });
     }
+    if (notification.deletedAt) return res.status(409).json({ message: 'This message was deleted by the club.' });
     if (!isManualNotification(notification)) {
       return res.status(400).json({ message: 'Replies are available for messages sent by the club.' });
     }
@@ -503,9 +518,7 @@ const getNotificationById = async (req, res, next) => {
     if (!validateObjectId(id)) {
       return res.status(400).json({ message: 'Invalid notification ID.' });
     }
-    const notification = await Notification.findById(id)
-      .populate('recipientUserId', 'name email')
-      .populate({ path: 'attachmentId', select: '+dataUrl kind mimeType fileName byteLength' });
+    const notification = await Notification.findById(id).populate('recipientUserId', 'name email');
     if (!notification) {
       return res.status(404).json({ message: 'Notification not found.' });
     }
@@ -518,6 +531,19 @@ const getNotificationById = async (req, res, next) => {
       await notification.save();
     }
     const response = notification.toObject();
+    if (response.deletedAt && req.user.role === 'parent') {
+      response.title = 'The admin deleted this message';
+      response.message = '';
+      response.attachment = null;
+      response.attachmentId = null;
+      response.deletedBy = undefined;
+      response.response = null;
+      response.canRespond = false;
+      res.json(response);
+      return;
+    }
+    await notification.populate({ path: 'attachmentId', select: '+dataUrl kind mimeType fileName byteLength' });
+    response.attachmentId = notification.attachmentId?.toObject?.() || notification.attachmentId;
     if (response.attachmentId?.dataUrl) {
       response.attachment = {
         kind: response.attachmentId.kind,
@@ -537,9 +563,30 @@ const getNotificationById = async (req, res, next) => {
   }
 };
 
+const deleteNotification = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!validateObjectId(id)) return res.status(400).json({ message: 'Invalid notification ID.' });
+    const notification = await Notification.findById(id);
+    if (!notification) return res.status(404).json({ message: 'Notification not found.' });
+    if (!notification.deletedAt) {
+      const deletedAt = new Date();
+      notification.deletedAt = deletedAt;
+      notification.deletedBy = req.user._id;
+      notification.isRead = true;
+      notification.viewedAt = notification.viewedAt || deletedAt;
+      await notification.save();
+      await createAuditLog({ userId: req.user._id, action: 'delete notification for parent', entity: 'Notification', entityId: notification._id, req });
+    }
+    res.json({ _id: notification._id, deletedAt: notification.deletedAt });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getUnreadNotificationCount = async (req, res, next) => {
   try {
-    const filter = { isRead: false };
+    const filter = { isRead: false, deletedAt: null };
     if (req.user.role === 'parent') {
       filter.recipientUserId = req.user._id;
     } else if (req.query.userId && validateObjectId(req.query.userId)) {
@@ -740,6 +787,7 @@ module.exports = {
   markNotificationResponsesViewed,
   saveParentNotificationResponse,
   getNotificationById,
+  deleteNotification,
   getUnreadNotificationCount,
   getPushPublicKey,
   savePushSubscription,

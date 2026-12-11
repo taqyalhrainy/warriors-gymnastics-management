@@ -11,6 +11,8 @@ const notificationSchema = new mongoose.Schema({
   attachmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'NotificationAttachment' },
   isRead: { type: Boolean, default: false },
   viewedAt: { type: Date },
+  deletedAt: { type: Date, default: null },
+  deletedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   createdAt: { type: Date, default: Date.now }
 });
 

@@ -16,13 +16,13 @@ const ParentNotificationsPage = () => {
   const [total, setTotal] = useState(() => cachedFirstPage?.total || 0);
   const [hasMore, setHasMore] = useState(() => Boolean(cachedFirstPage?.hasMore));
   const navigate = useNavigate();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [loadError, setLoadError] = useState('');
 
   const loadNotifications = (nextPage = 1, append = false) => {
     let isMounted = true;
     setIsLoading(!append && !notifications.length);
-    fetchNotifications({ page: nextPage, limit: pageSize })
+    fetchNotifications({ page: nextPage, limit: pageSize, force: true })
       .then((data) => {
         if (!isMounted) return;
         if (Array.isArray(data)) {
@@ -97,7 +97,10 @@ const ParentNotificationsPage = () => {
                   }}
                 >
                   <td>{!note.isRead && <span className="parent-notification-alert" aria-label="New message">!</span>}</td>
-                  <td>{note.title}{note.attachmentId && <span className="notification-attachment-mark" title="Image attached" aria-label="Image attached"> &#128206;</span>}</td>
+                  <td>{note.deletedAt
+                    ? (language === 'ar' ? 'حذف الأدمن الرسالة' : 'The admin deleted this message')
+                    : <>{note.title}{note.attachmentId && <span className="notification-attachment-mark" title="Image attached" aria-label="Image attached"> &#128206;</span>}</>}
+                  </td>
                   <td>{new Date(note.createdAt).toLocaleString()}</td>
                 </tr>
               )) : <tr><td colSpan="3">{t('noNotificationsFound')}</td></tr>}

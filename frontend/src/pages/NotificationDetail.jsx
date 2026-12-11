@@ -13,7 +13,7 @@ const NotificationDetailPage = () => {
   const location = useLocation();
   const [notification, setNotification] = useState(null);
   const [error, setError] = useState('');
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
 
   const backPath = location.pathname.startsWith('/parent') ? '/parent/notifications' : '/notifications';
 
@@ -52,19 +52,28 @@ const NotificationDetailPage = () => {
         {error && <p className="alert-error">{error}</p>}
         {notification ? (
           <div className="details-card">
-            <h2>{notification.title}</h2>
-            <p>{notification.message}</p>
-            {notification.attachment?.kind === 'image' && (
-              <figure className="notification-attachment-view">
-                <img src={notification.attachment.dataUrl} alt={notification.attachment.fileName || 'Notification attachment'} />
-              </figure>
+            {isParentArea && notification.deletedAt ? (
+              <>
+                <h2>{language === 'ar' ? 'حذف الأدمن الرسالة' : 'The admin deleted this message'}</h2>
+                <p>{language === 'ar' ? 'لم يعد محتوى هذه الرسالة متاحًا.' : 'This message is no longer available.'}</p>
+              </>
+            ) : (
+              <>
+                <h2>{notification.title}</h2>
+                <p>{notification.message}</p>
+                {notification.attachment?.kind === 'image' && (
+                  <figure className="notification-attachment-view">
+                    <img src={notification.attachment.dataUrl} alt={notification.attachment.fileName || 'Notification attachment'} />
+                  </figure>
+                )}
+              </>
             )}
             <div style={{ marginTop: '16px', color: '#6b7280' }}>
-              <p>{t('type')}: {notification.type || t('general')}</p>
+              {!(isParentArea && notification.deletedAt) && <p>{t('type')}: {notification.type || t('general')}</p>}
               <p>{t('received')}: {new Date(notification.createdAt).toLocaleString()}</p>
               {notification.viewedAt && <p>{t('userSawMessageAt')} {new Date(notification.viewedAt).toLocaleString()}</p>}
             </div>
-            {isParentArea ? (
+            {isParentArea && !notification.deletedAt ? (
               <ParentNotificationResponse
                 notification={notification}
                 onSaved={(response) => setNotification((current) => ({ ...current, response }))}

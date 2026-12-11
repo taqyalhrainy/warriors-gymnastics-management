@@ -11,6 +11,7 @@ import {
   announceParentsByStatus,
   fetchSavedNotificationMessages,
   fetchManualPlayerNotificationHistory,
+  deleteNotification,
   createSavedNotificationMessage,
   updateSavedNotificationMessage,
   deleteSavedNotificationMessage
@@ -210,6 +211,19 @@ const NotificationsPage = () => {
       loadNotifications({ force: true });
     } catch (error) {
       setMessage(error.response?.data?.message || 'Unable to send notification.');
+    }
+  };
+
+  const handleDeleteNotification = async (notification) => {
+    if (notification.deletedAt || !window.confirm('Delete this message for the parent? The parent will see that the admin deleted it.')) return;
+    try {
+      const result = await deleteNotification(notification._id);
+      setNotifications((current) => current.map((item) => item._id === notification._id
+        ? { ...item, deletedAt: result.deletedAt }
+        : item));
+      setMessage('Notification marked as deleted for the parent.');
+    } catch (error) {
+      setMessage(error.response?.data?.message || 'Unable to delete this notification.');
     }
   };
 
@@ -476,12 +490,19 @@ const NotificationsPage = () => {
                 {loadStates.messages?.loading || loadStates.messages?.error ? <tr><td colSpan="6"><DataStatus state={loadStates.messages} retry={loadNotifications} /></td></tr> : null}
                 {filteredNotifications.length ? filteredNotifications.map((note) => (
                   <tr key={note._id}>
-                    <td>{note.title}</td>
+                    <td>{note.deletedAt ? <span className="notification-deleted-label">Deleted</span> : note.title}</td>
                     <td>{note.recipientUserId?.name || note.recipientUserId?.email || t('parent')}</td>
                     <td>{note.type}</td>
                     <td>{note.isRead ? t('yes') : t('no')}</td>
                     <td>{note.viewedAt ? new Date(note.viewedAt).toLocaleString() : '-'}</td>
-                    <td><Link to={`/notifications/${note._id}`}>{t('view')}</Link></td>
+                    <td>
+                      <div className="notification-row-actions">
+                        <Link to={`/notifications/${note._id}`}>{t('view')}</Link>
+                        {note.deletedAt
+                          ? <span className="notification-deleted-label">Deleted</span>
+                          : <button type="button" className="notification-delete-action" onClick={() => handleDeleteNotification(note)}>Delete</button>}
+                      </div>
+                    </td>
                   </tr>
                 )) : canShowEmpty(loadStates.messages) && <tr><td colSpan="6">{t('noNotifications')}</td></tr>}
               </tbody>

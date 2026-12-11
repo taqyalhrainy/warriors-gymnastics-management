@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import Sidebar from '../components/Sidebar.jsx';
 import DataStatus from '../components/DataStatus.jsx';
 import { useSectionLoader } from '../hooks/useSectionLoader.js';
@@ -3704,6 +3705,15 @@ const AttendancePage = () => {
                         <span aria-hidden="true">✉</span>
                         <strong>{t('sendMessage')}</strong>
                       </button>
+                      {(selectedPlayer.parentId?.userId?._id || selectedPlayer.parentId?.userId) && (
+                        <Link
+                          className="notification-chat-button player-direct-chat-button"
+                          to={`/chat?parent=${encodeURIComponent(selectedPlayer.parentId.userId?._id || selectedPlayer.parentId.userId)}`}
+                        >
+                          <span aria-hidden="true">{String.fromCodePoint(0x1F4AC)}</span>
+                          <strong>Chat</strong>
+                        </Link>
+                      )}
                       <small>{t('sendDirectlyToParent')}</small>
                     </div>
                     {selectedPlayer.freezeNote && (

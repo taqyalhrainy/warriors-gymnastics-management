@@ -30,6 +30,13 @@ export const fetchNotificationById = async (id) => {
   return response.data;
 };
 
+export const deleteNotification = async (id) => {
+  const response = await api.delete(`/notifications/${id}`);
+  invalidateCache(['notifications:', 'parent:']);
+  window.dispatchEvent(new Event('notifications:changed'));
+  return response.data;
+};
+
 export const fetchManualPlayerNotificationHistory = async (playerId, params = {}) => {
   const response = await api.get(`/notifications/manual-history/${playerId}`, { params });
   return response.data;
