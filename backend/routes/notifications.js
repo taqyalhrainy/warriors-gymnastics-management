@@ -7,6 +7,7 @@ const {
   markNotificationResponsesViewed,
   saveParentNotificationResponse,
   getNotificationById,
+  deleteNotification,
   getUnreadNotificationCount,
   getPushPublicKey,
   savePushSubscription,
@@ -46,6 +47,7 @@ router.post('/responses/mark-viewed', authorize('admin', 'coach', 'receptionist'
 router.post('/player/:playerId', authorize('admin', 'coach', 'receptionist'), createPlayerNotification);
 router.put('/:id/response', authorize('parent'), saveParentNotificationResponse);
 router.get('/:id', authorize('admin', 'coach', 'receptionist', 'parent'), getNotificationById);
+router.delete('/:id', authorize('admin'), deleteNotification);
 router.post('/', authorize('admin', 'coach', 'receptionist'), createNotification);
 router.post('/announce-all', authorize('admin', 'coach', 'receptionist'), announceAllParents);
 router.post('/announce-group', authorize('admin', 'coach', 'receptionist'), announceGroupParents);

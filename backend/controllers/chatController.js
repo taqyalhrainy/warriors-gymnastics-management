@@ -159,8 +159,12 @@ const getChatMessages = async (req, res, next) => {
     const hasMore = rows.length > limit;
     const items = rows.slice(0, limit);
     const notifications = await Notification.find({ _id: { $in: items.map((item) => item.notificationId).filter(Boolean) }, recipientUserId: parent._id })
-      .select('_id title message attachmentId').lean();
-    const originals = new Map(notifications.map((item) => [String(item._id), item]));
+      .select('_id title message attachmentId deletedAt').lean();
+    const originals = new Map(notifications.map((item) => [String(item._id),
+      req.user.role === 'parent' && item.deletedAt
+        ? { _id: item._id, deletedAt: item.deletedAt }
+        : item
+    ]));
     const oldest = items.at(-1);
     // Synchronize deleted older messages that the viewer has already paged into,
     // without downloading those pages or their media again.
