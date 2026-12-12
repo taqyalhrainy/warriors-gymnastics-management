@@ -5896,8 +5896,17 @@ body.rtl .new-subscription-summary-card[type='button'] {
 }
 
 .payment-detail-remaining-message .player-direct-message-button {
+  width: fit-content;
+  max-width: 100%;
+  justify-self: start;
   min-height: 42px;
-  padding: 0 14px;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+.payment-detail-grid .payment-detail-remaining-message .player-direct-message-button > strong {
+  font-size: 0.95rem;
+  line-height: 1;
 }
 
 .coaches-page {
