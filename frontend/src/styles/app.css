@@ -5881,6 +5881,25 @@ body.rtl .new-subscription-summary-card[type='button'] {
   line-height: 1.1;
 }
 
+.payment-detail-grid .payment-detail-remaining-message {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+}
+
+.payment-detail-remaining-message > span {
+  grid-column: 1 / -1;
+}
+
+.payment-detail-grid .payment-detail-remaining-message > strong {
+  align-self: center;
+  font-size: 1rem;
+}
+
+.payment-detail-remaining-message .player-direct-message-button {
+  min-height: 42px;
+  padding: 0 14px;
+}
+
 .coaches-page {
   display: grid;
   gap: 18px;
