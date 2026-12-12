@@ -3,6 +3,7 @@ import Sidebar from '../components/Sidebar.jsx';
 import DataStatus from '../components/DataStatus.jsx';
 import { useSectionLoader, canShowEmpty } from '../hooks/useSectionLoader.js';
 import { fetchPayments, createPayment, updatePayment, deletePayment } from '../services/payments.js';
+import { fetchSavedNotificationMessages, sendPlayerNotification } from '../services/notifications.js';
 import { fetchPlayers } from '../services/players.js';
 import { verifyPaymentPassword } from '../services/security.js';
 import { confirmAction } from '../utils/confirmAction.js';
@@ -87,6 +88,8 @@ const getPackageName = (payment) => {
 const getPaymentSubscriptionDetails = (payment) => {
   const player = payment.playerId && typeof payment.playerId === 'object' ? payment.playerId : null;
   return {
+    playerId: player?._id || '',
+    parentUserId: player?.parentId?.userId?._id || player?.parentId?.userId || '',
     memberName: getMemberName(payment),
     packageName: getPackageName(payment),
     startDate: player?.startDate || null,
@@ -136,6 +139,12 @@ const PaymentsPage = () => {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [playerSearch, setPlayerSearch] = useState('');
   const [viewingPayment, setViewingPayment] = useState(null);
+  const [showPlayerMessageModal, setShowPlayerMessageModal] = useState(false);
+  const [playerMessageForm, setPlayerMessageForm] = useState({ title: '', message: '' });
+  const [playerMessageSavedMessages, setPlayerMessageSavedMessages] = useState([]);
+  const [playerMessageStatus, setPlayerMessageStatus] = useState('');
+  const [isLoadingPlayerMessages, setIsLoadingPlayerMessages] = useState(false);
+  const [isSendingPlayerMessage, setIsSendingPlayerMessage] = useState(false);
   const [paymentsPage, setPaymentsPage] = useState(1);
   const [paymentsTotal, setPaymentsTotal] = useState(0);
   const [paymentTotals, setPaymentTotals] = useState(null);
@@ -564,6 +573,43 @@ const PaymentsPage = () => {
   }), [searchedPayments, paymentTotals, activeView]);
   const viewingPaymentDetails = viewingPayment ? getPaymentSubscriptionDetails(viewingPayment) : null;
 
+  const openPlayerMessageModal = async () => {
+    if (!viewingPaymentDetails?.playerId || !viewingPaymentDetails.parentUserId) return;
+    setPlayerMessageForm({ title: '', message: '' });
+    setPlayerMessageSavedMessages([]);
+    setPlayerMessageStatus('');
+    setShowPlayerMessageModal(true);
+    setIsLoadingPlayerMessages(true);
+    try {
+      const items = await fetchSavedNotificationMessages({ force: true });
+      setPlayerMessageSavedMessages((items || []).map((item) => ({ ...item, id: item._id || item.id })));
+    } catch (requestError) {
+      setPlayerMessageStatus(requestError.response?.data?.message || 'Unable to load saved messages.');
+    } finally {
+      setIsLoadingPlayerMessages(false);
+    }
+  };
+
+  const handleSendPlayerMessage = async (event) => {
+    event.preventDefault();
+    if (!viewingPaymentDetails?.playerId || isSendingPlayerMessage) return;
+    setIsSendingPlayerMessage(true);
+    setPlayerMessageStatus('');
+    try {
+      await sendPlayerNotification(viewingPaymentDetails.playerId, {
+        title: playerMessageForm.title,
+        message: playerMessageForm.message,
+        type: 'announcement'
+      });
+      setSaveMessage(`Message sent to ${viewingPaymentDetails.memberName}'s parent.`);
+      setShowPlayerMessageModal(false);
+    } catch (requestError) {
+      setPlayerMessageStatus(requestError.response?.data?.message || 'Unable to send message.');
+    } finally {
+      setIsSendingPlayerMessage(false);
+    }
+  };
+
   return (
     <div className="dashboard-layout payments-admin-layout">
       <Sidebar />
@@ -945,7 +991,65 @@ const PaymentsPage = () => {
                   <span>Remaining Amount</span>
                   <strong>{formatMoney(viewingPaymentDetails.remainingAmount)}</strong>
                 </div>
+                {viewingPaymentDetails.playerId && viewingPaymentDetails.parentUserId && (
+                  <div className="payment-detail-remaining-message">
+                    <span>Send Message</span>
+                    <strong>{viewingPaymentDetails.memberName}</strong>
+                    <button type="button" className="player-direct-message-button" onClick={openPlayerMessageModal}>
+                      <span aria-hidden="true">✉</span>
+                      <strong>Send Message</strong>
+                    </button>
+                  </div>
+                )}
               </div>
+            </section>
+          </div>
+        )}
+        {showPlayerMessageModal && viewingPaymentDetails && (
+          <div className="student-modal-backdrop player-message-modal-backdrop" role="presentation" onClick={() => !isSendingPlayerMessage && setShowPlayerMessageModal(false)}>
+            <section className="student-modal player-message-modal" role="dialog" aria-modal="true" aria-labelledby="payment-player-message-title" onClick={(event) => event.stopPropagation()}>
+              <div className="student-modal-header">
+                <div>
+                  <h2 id="payment-player-message-title">Send Message</h2>
+                  <p>{viewingPaymentDetails.memberName} — send directly to the parent.</p>
+                </div>
+                <button type="button" className="btn-secondary" onClick={() => setShowPlayerMessageModal(false)} disabled={isSendingPlayerMessage}>Close</button>
+              </div>
+              <form className="player-message-form" onSubmit={handleSendPlayerMessage}>
+                <label>
+                  <span>{t('savedMessage')}</span>
+                  <select
+                    defaultValue=""
+                    onChange={(event) => {
+                      const saved = playerMessageSavedMessages.find((item) => item.id === event.target.value);
+                      if (saved) {
+                        setPlayerMessageForm({ title: saved.title || '', message: saved.message || '' });
+                        setPlayerMessageStatus('');
+                      }
+                    }}
+                    disabled={isLoadingPlayerMessages || isSendingPlayerMessage}
+                  >
+                    <option value="">{isLoadingPlayerMessages ? t('loadingSavedMessages') : t('chooseSavedMessage')}</option>
+                    {playerMessageSavedMessages.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+                  </select>
+                </label>
+                <label>
+                  <span>{t('title')}</span>
+                  <input value={playerMessageForm.title} onChange={(event) => setPlayerMessageForm((current) => ({ ...current, title: event.target.value }))} maxLength={160} disabled={isSendingPlayerMessage} required />
+                </label>
+                <label>
+                  <span>{t('message')}</span>
+                  <textarea value={playerMessageForm.message} onChange={(event) => setPlayerMessageForm((current) => ({ ...current, message: event.target.value }))} maxLength={2000} disabled={isSendingPlayerMessage} required />
+                </label>
+                {playerMessageStatus && <p className="alert-error" role="alert">{playerMessageStatus}</p>}
+                <div className="player-message-form-actions">
+                  <button type="submit" className="player-direct-message-button is-submit" disabled={isSendingPlayerMessage || !playerMessageForm.title.trim() || !playerMessageForm.message.trim()}>
+                    <span aria-hidden="true">✉</span>
+                    <strong>{isSendingPlayerMessage ? 'Sending...' : 'Send Message'}</strong>
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={() => setShowPlayerMessageModal(false)} disabled={isSendingPlayerMessage}>{t('cancel')}</button>
+                </div>
+              </form>
             </section>
           </div>
         )}
