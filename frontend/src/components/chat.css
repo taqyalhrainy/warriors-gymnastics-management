@@ -50,6 +50,10 @@
 .chat-message.is-mine { margin-inline-start: auto; align-items: flex-end; }
 .chat-bubble { display: flex; flex-direction: column; gap: 5px; max-width: 100%; padding: 12px 17px; border-radius: 18px 18px 18px 4px; background: var(--surface-alt); color: var(--text); }
 .chat-bubble p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.65; margin: 0; }
+.chat-notification-card { display: grid; gap: 8px; min-width: min(240px, 60vw); }
+.chat-notification-card > strong { font-size: 13px; line-height: 1.35; }
+.chat-notification-card > p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-notification-card > a { color: inherit; font-size: 11px; font-weight: 700; text-decoration: underline; opacity: .85; }
 .chat-message.is-mine .chat-bubble { background: linear-gradient(125deg, #8061eb, #6255da); color: white; border-radius: 18px 18px 4px 18px; }
 [dir="rtl"] .chat-bubble { border-radius: 18px 18px 4px 18px; }
 [dir="rtl"] .chat-message.is-mine .chat-bubble { border-radius: 18px 18px 18px 4px; }
