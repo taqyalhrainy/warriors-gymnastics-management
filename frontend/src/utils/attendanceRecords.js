@@ -32,7 +32,7 @@ export const attendanceCycleStart = (player) => {
 export const packageCounter = (player) => {
   const total = Math.max(0, Number(player?.packageClasses || player?.subscriptionId?.totalSessions || 0));
   const count = Number(player?.attendancePresentCount ?? player?.subscriptionId?.usedSessions ?? 0);
-  return { total, used: Math.max(0, total ? Math.min(total, count) : count) };
+  return { total, used: Math.max(0, count) };
 };
 
 export const countAttendanceForCycle = (records, player, cycleStart = attendanceCycleStart(player)) => {
@@ -44,8 +44,7 @@ export const countAttendanceForCycle = (records, player, cycleStart = attendance
     const value = day(record.date);
     if (Number.isFinite(value)) dates.add(value);
   });
-  const { total } = packageCounter(player);
-  return total ? Math.min(total, dates.size) : dates.size;
+  return dates.size;
 };
 
 // Historical group membership must not replace the current subscription used by counters.

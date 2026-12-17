@@ -58,7 +58,7 @@ const synchronizeSubscriptionAttendanceUsage = async (player, today = new Date()
   }
   await subscription.save();
   return {
-    attendancePresentCount: subscription.usedSessions,
+    attendancePresentCount,
     usedSessions: subscription.usedSessions,
     remainingSessions: subscription.remainingSessions
   };
