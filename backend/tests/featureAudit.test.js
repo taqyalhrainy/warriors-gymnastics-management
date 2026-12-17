@@ -305,7 +305,7 @@ test('deleting chat media removes its bytes and propagates old-page tombstones w
 });
 
 test('parents can delete notification replies from chat without deleting the original or reviving their response', async () => {
-  const note = await Notification.create({ recipientUserId: parentUser._id, title: 'Club reminder', message: 'Original stays', type: 'announcement', source: 'manual' });
+  const note = await Notification.create({ recipientUserId: parentUser._id, title: 'Club reminder', message: 'Original stays', type: 'announcement', source: 'manual', isRead: true });
   const response = await NotificationResponse.create({ notificationId: note._id, recipientUserId: parentUser._id, reply: 'Private response', reaction: '👍' });
   const url = `/chat/${parentUser._id}/messages/${response._id}?kind=notification-response`;
   await call(url, { method: 'DELETE', status: 403 });
@@ -315,8 +315,10 @@ test('parents can delete notification replies from chat without deleting the ori
   assert.equal((await Notification.findById(note._id)).message, 'Original stays');
   assert.equal((await call('/chat/unread-count')).count, 0);
   const thread = await call(`/chat/${parentUser._id}/messages`);
-  assert.equal(thread.items.length, 1);
-  assert.equal(thread.items[0].reaction, '');
+  assert.equal(thread.items.length, 2);
+  assert.ok(thread.items.some((item) => item.kind === 'manual-notification' && item.notificationTitle === 'Club reminder' && item.text === 'Original stays'));
+  const responseItem = thread.items.find((item) => item.kind === 'notification-response');
+  assert.equal(responseItem.reaction, '');
   assert.doesNotMatch(JSON.stringify(thread), /Private response/);
   const detail = await call(`/notifications/${note._id}`, { auth: parentToken });
   assert.equal(detail.canRespond, false);
