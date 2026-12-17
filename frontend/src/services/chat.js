@@ -101,9 +101,10 @@ export const sendChatMessage = async (parentUserId, text, clientMessageId, attac
 };
 export const markChatRead = async (parentUserId, items) => {
   const messageIds = items.filter((item) => item.kind === 'message' && !item.deletedAt).map((item) => item._id);
+  const notificationIds = items.filter((item) => item.kind === 'manual-notification' && !item.deletedAt).map((item) => item._id);
   const responses = items.filter((item) => item.kind === 'notification-response' && !item.deletedAt)
     .map((item) => ({ _id: item._id, updatedAt: item.createdAt }));
-  if (!messageIds.length && !responses.length) return;
-  await api.post(`/chat/${parentUserId}/read`, { messageIds, responses });
+  if (!messageIds.length && !notificationIds.length && !responses.length) return;
+  await api.post(`/chat/${parentUserId}/read`, { messageIds, notificationIds, responses });
   notifyChatChanged({ preserveMessages: true });
 };

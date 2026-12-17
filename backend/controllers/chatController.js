@@ -9,6 +9,11 @@ const { pushNotification } = require('../utils/notificationDelivery');
 const { normalizeChatAttachment, publicChatMessage } = require('../utils/chatAttachments');
 
 const hasResponse = { $or: [{ reply: { $ne: '' } }, { reaction: { $ne: '' } }] };
+const automaticNotificationTypes = ['attendance', 'payment', 'test'];
+const manualNotificationFilter = { $or: [
+  { source: 'manual' },
+  { source: { $exists: false }, createdBy: { $exists: true }, type: { $nin: automaticNotificationTypes } }
+] };
 const isClub = (req) => req.user.role !== 'parent';
 const objectId = (id) => new mongoose.Types.ObjectId(String(id));
 const DELETED_TEXT = 'This message was deleted.';
@@ -31,6 +36,20 @@ const transcriptPipeline = (parentUserId) => {
           text: '$reply', reaction: 1, notificationId: 1, playerId: 1, deletedAt: 1,
           readAt: { $ifNull: ['$adminViewedAt', null] },
           createdAt: { $ifNull: ['$updatedAt', '$createdAt'] }, kind: { $literal: 'notification-response' }
+        } }
+      ]
+    } },
+    { $unionWith: {
+      coll: Notification.collection.name,
+      pipeline: [
+        { $match: { recipientUserId: objectId(parentUserId), ...manualNotificationFilter } },
+        { $project: {
+          parentUserId: '$recipientUserId', senderUserId: '$createdBy', fromClub: { $literal: true },
+          text: { $cond: [{ $ne: [{ $ifNull: ['$deletedAt', null] }, null] }, '', '$message'] },
+          notificationTitle: { $cond: [{ $ne: [{ $ifNull: ['$deletedAt', null] }, null] }, '', '$title'] },
+          notificationId: '$_id', notificationAttachmentId: '$attachmentId', playerId: 1, deletedAt: 1,
+          readAt: { $cond: [{ $eq: ['$isRead', true] }, { $ifNull: ['$viewedAt', '$createdAt'] }, null] },
+          createdAt: 1, kind: { $literal: 'manual-notification' }
         } }
       ]
     } }
@@ -86,6 +105,26 @@ const getChatConversations = async (req, res, next) => {
           { $group: { _id: '$parentUserId', lastMessage: { $first: '$$ROOT' }, unreadCount } }
         ]
       } },
+      { $unionWith: {
+        coll: Notification.collection.name,
+        pipeline: [
+          { $match: { ...manualNotificationFilter, ...(isClub(req) ? {} : { recipientUserId: req.user._id }) } },
+          { $sort: { recipientUserId: 1, createdAt: -1, _id: -1 } },
+          { $group: {
+            _id: '$recipientUserId',
+            lastMessage: { $first: {
+              _id: '$_id', createdAt: '$createdAt', text: '$message', notificationTitle: '$title',
+              notificationId: '$_id', deletedAt: '$deletedAt', fromClub: { $literal: true }, kind: { $literal: 'manual-notification' }
+            } },
+            unreadCount: isClub(req) ? { $sum: { $literal: 0 } } : { $sum: { $cond: [
+              { $and: [
+                { $ne: ['$isRead', true] },
+                { $eq: [{ $ifNull: ['$deletedAt', null] }, null] }
+              ] }, 1, 0
+            ] } }
+          } }
+        ]
+      } },
       { $sort: { 'lastMessage.createdAt': -1, 'lastMessage._id': -1 } },
       { $group: { _id: '$_id', lastMessage: { $first: '$lastMessage' }, unreadCount: { $sum: '$unreadCount' } } },
       { $lookup: { from: User.collection.name, localField: '_id', foreignField: '_id', as: 'parent' } },
@@ -108,7 +147,7 @@ const getChatConversations = async (req, res, next) => {
       { $sort: { 'lastMessage.createdAt': -1, _id: -1 } },
       { $limit: 11 },
       { $project: { _id: 1, unreadCount: 1, name: '$parent.name', lastMessage: {
-        _id: '$lastMessage._id', createdAt: '$lastMessage.createdAt', text: '$lastMessage.text',
+        _id: '$lastMessage._id', createdAt: '$lastMessage.createdAt', text: '$lastMessage.text', notificationTitle: '$lastMessage.notificationTitle',
         reaction: '$lastMessage.reaction', attachment: '$lastMessage.attachment', deletedAt: '$lastMessage.deletedAt', fromClub: '$lastMessage.fromClub', kind: '$lastMessage.kind'
       } } }
     );
@@ -123,11 +162,12 @@ const getChatConversations = async (req, res, next) => {
 const getChatUnreadCount = async (req, res, next) => {
   try {
     const parentFilter = isClub(req) ? {} : { parentUserId: req.user._id };
-    const [messages, responses] = await Promise.all([
+    const [messages, responses, manualNotifications] = await Promise.all([
       ChatMessage.countDocuments({ ...parentFilter, fromClub: !isClub(req), readAt: null, deletedAt: null }),
-      isClub(req) ? NotificationResponse.countDocuments({ ...hasResponse, adminViewedAt: null, deletedAt: null }) : 0
+      isClub(req) ? NotificationResponse.countDocuments({ ...hasResponse, adminViewedAt: null, deletedAt: null }) : 0,
+      isClub(req) ? 0 : Notification.countDocuments({ recipientUserId: req.user._id, ...manualNotificationFilter, isRead: { $ne: true }, deletedAt: null })
     ]);
-    res.json({ count: messages + responses });
+    res.json({ count: messages + responses + manualNotifications });
   } catch (error) { next(error); }
 };
 
@@ -158,7 +198,7 @@ const getChatMessages = async (req, res, next) => {
     const rows = await ChatMessage.aggregate(pipeline);
     const hasMore = rows.length > limit;
     const items = rows.slice(0, limit);
-    const notifications = await Notification.find({ _id: { $in: items.map((item) => item.notificationId).filter(Boolean) }, recipientUserId: parent._id })
+    const notifications = await Notification.find({ _id: { $in: items.filter((item) => item.kind === 'notification-response').map((item) => item.notificationId).filter(Boolean) }, recipientUserId: parent._id })
       .select('_id title message attachmentId deletedAt').lean();
     const originals = new Map(notifications.map((item) => [String(item._id),
       req.user.role === 'parent' && item.deletedAt
@@ -175,9 +215,12 @@ const getChatMessages = async (req, res, next) => {
     res.json({
       parent,
       deleted: [...deletedMessages.map((item) => ({ ...item, key: `message-${item._id}` })), ...deletedResponses.map((item) => ({ ...item, key: `notification-response-${item._id}` }))],
-      items: items.reverse().map((item) => ({
-        ...item, key: `${item.kind}-${item._id}`, originalNotification: originals.get(String(item.notificationId)) || null
-      })),
+      items: items.reverse().map((item) => {
+        if (req.user.role === 'parent' && item.kind === 'manual-notification' && item.deletedAt) {
+          return { ...item, text: '', notificationTitle: '', key: `${item.kind}-${item._id}` };
+        }
+        return { ...item, key: `${item.kind}-${item._id}`, originalNotification: originals.get(String(item.notificationId)) || null };
+      }),
       hasMore,
       cursor: hasMore && oldest ? { beforeAt: oldest.createdAt, beforeId: oldest._id } : null
     });
@@ -213,6 +256,17 @@ const sendChatMessage = async (req, res, next) => {
         _id: message._id, recipientUserId: parent._id, title: 'Warriors Gymnastics',
         message: text || ({ image: 'Photo', video: 'Video', audio: 'Voice message' }[attachment?.kind]), type: 'chat', url: '/parent/chat'
       }).catch((error) => console.error('Chat push delivery failed:', error.message));
+    } else if (created) {
+      User.find({ role: { $in: ['admin', 'coach', 'receptionist'] }, isActive: true }).select('_id').lean()
+        .then((staff) => Promise.all(staff.map((account) => pushNotification({
+          _id: message._id,
+          recipientUserId: account._id,
+          title: parent.name || 'Parent message',
+          message: text || ({ image: 'Photo', video: 'Video', audio: 'Voice message' }[attachment?.kind]),
+          type: 'chat',
+          url: `/chat?parent=${parent._id}`
+        }))))
+        .catch((error) => console.error('Parent chat push delivery failed:', error.message));
     }
   } catch (error) { next(error); }
 };
@@ -262,6 +316,7 @@ const markChatRead = async (req, res, next) => {
     const parent = await resolveParent(req, res);
     if (!parent) return;
     const ids = (Array.isArray(req.body?.messageIds) ? req.body.messageIds : []).filter(validateObjectId).slice(0, 100);
+    const notificationIds = (Array.isArray(req.body?.notificationIds) ? req.body.notificationIds : []).filter(validateObjectId).slice(0, 100);
     const readAt = new Date();
     await ChatMessage.updateMany({ parentUserId: parent._id, _id: { $in: ids }, fromClub: !isClub(req), readAt: null, deletedAt: null }, { $set: { readAt } });
     if (isClub(req)) {
@@ -271,6 +326,11 @@ const markChatRead = async (req, res, next) => {
         filter: { _id: item._id, recipientUserId: parent._id, adminViewedAt: null, updatedAt: new Date(item.updatedAt) },
         update: { $set: { adminViewedAt: readAt } }
       } })));
+    } else if (notificationIds.length) {
+      await Notification.updateMany({
+        _id: { $in: notificationIds }, recipientUserId: parent._id,
+        ...manualNotificationFilter, isRead: { $ne: true }, deletedAt: null
+      }, { $set: { isRead: true, viewedAt: readAt } });
     }
     res.json({ readAt });
   } catch (error) { next(error); }
