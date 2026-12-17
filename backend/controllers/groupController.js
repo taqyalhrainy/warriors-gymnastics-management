@@ -354,10 +354,7 @@ const loadGroupPlayers = async (id, compact = false, scope = null) => {
     return players.map((player) => ({
       ...formatPlayerResponse(player, resolvedNoteTimestamps),
       attendanceGroupId: id,
-      attendancePresentCount: Math.min(
-        Number(player.packageClasses || player.subscriptionId?.totalSessions || 0) || Number.MAX_SAFE_INTEGER,
-        presentDatesByPlayerId.get(String(player._id))?.size || 0
-      ),
+      attendancePresentCount: presentDatesByPlayerId.get(String(player._id))?.size || 0,
       paymentRemainingAmount: player.attendanceDueManual
         ? Number(player.previousDueBalance || 0) - Number(player.dueAdjustment || 0)
         : 0
