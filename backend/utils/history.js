@@ -68,6 +68,7 @@ const snapshotPlayerDocument = (playerDocument) => {
     currentSubscriptionCreatedAt: player?.currentSubscriptionCreatedAt || null,
     currentSubscriptionPaymentConfirmedAt: player?.currentSubscriptionPaymentConfirmedAt || null,
     currentSubscriptionPaymentId: normalizeId(player?.currentSubscriptionPaymentId),
+    attendancePackages: (player?.attendancePackages || []).map(({ attendanceId, cycle }) => ({ attendanceId: normalizeId(attendanceId), cycle })),
     currentSubscriptionAttendanceIds: (player?.currentSubscriptionAttendanceIds || []).map(normalizeId),
     currentSubscriptionExcludedAttendanceIds: (player?.currentSubscriptionExcludedAttendanceIds || []).map(normalizeId),
     packageName: player?.packageName || '',

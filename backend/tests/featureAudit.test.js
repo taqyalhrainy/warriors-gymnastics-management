@@ -557,6 +557,32 @@ test('coach day notes survive attendance changes, reload, and stay on their own 
   assert.equal((await call(`/coaches/${coach._id}`)).attendanceHistory[0].dayNote, 'Morning only');
 });
 
+test('transferring attendance preserves the same record and updates both membership and usage', async () => {
+  const player = await newPlayer();
+  const update = body => call(`/players/${player._id}`, { method: 'PUT', body });
+  await update({ newSubscription: true, startDate: '2026-10-01', endDate: '2027-12-31' });
+  const row = await Attendance.create({ playerId: player._id, groupId: group._id, date: '2026-10-02',
+    status: 'present', checkInTime: '2026-10-02T12:00:00Z', markedBy: admin._id });
+  const attendanceId = String(row._id);
+  const move = cycle => update({ moveAttendance: { attendanceId, cycle } });
+  const old = await move('2026-09-01');
+  assert.deepEqual(old.currentSubscriptionExcludedAttendanceIds, [attendanceId]);
+  assert.equal(old.attendancePackages[0].cycle, '2026-09-01');
+  const sub = await Subscription.create({ playerId: player._id, type: 'sessions', totalSessions: 8,
+    startDate: '2026-10-01', endDate: '2027-12-31' });
+  await Player.updateOne({ _id: player._id }, { subscriptionId: sub._id });
+  const current = await move('2026-10-01');
+  assert.deepEqual(current.currentSubscriptionAttendanceIds, [attendanceId]);
+  assert.deepEqual(current.currentSubscriptionExcludedAttendanceIds, []);
+  assert.equal((await Subscription.findById(sub._id)).usedSessions, 1);
+  await move('2026-09-01');
+  assert.equal((await Subscription.findById(sub._id)).usedSessions, 0);
+  await update({ newSubscription: true, startDate: '2026-11-01', endDate: '2027-12-31' });
+  assert.equal((await Player.findById(player._id)).attendancePackages[0].cycle, '2026-09-01');
+  assert.deepEqual(await Attendance.findById(row._id).lean(), row.toObject());
+  assert.equal(await Notification.countDocuments({ type: 'attendance' }), 0);
+});
+
 test('repeated simultaneous attendance marks save one class and one parent notification', async () => {
   const player = await newPlayer();
   await Attendance.init();
@@ -567,6 +593,10 @@ test('repeated simultaneous attendance marks save one class and one parent notif
   assert.equal((await call('/notifications/count', { auth: parentToken })).count, 1);
   await call('/attendance/today', { method: 'PUT', body: { ...body, status: 'absent' } });
   assert.equal((await Attendance.findOne({ playerId: player._id })).status, 'absent');
+  await call('/attendance/today', { method: 'PUT', body: { ...body, status: 'absent' } });
+  assert.equal(await Notification.countDocuments({ title: 'Absence Registered' }), 1);
+  await call('/attendance/today', { method: 'PUT', body });
+  assert.equal(await Notification.countDocuments({ title: 'Attendance Registered' }), 2);
   await call('/attendance/today', { method: 'DELETE', body });
   assert.equal(await Attendance.countDocuments({ playerId: player._id }), 0);
 });

@@ -561,7 +561,7 @@ const getParentAttendance = async (req, res, next) => {
     }
     const children = await Player.find({ parentId: parent._id, isDeleted: { $ne: true } })
       .sort({ createdAt: -1, _id: -1 })
-      .select('_id fullName dateOfBirth profileImage status startDate endDate packageName packageClasses packageHours payment previousDueBalance dueAdjustment attendanceDueManual currentSubscriptionStartedAt currentSubscriptionCreatedAt currentSubscriptionPaymentId currentSubscriptionAttendanceIds currentSubscriptionExcludedAttendanceIds subscriptionId')
+      .select('_id fullName dateOfBirth profileImage status startDate endDate packageName packageClasses packageHours payment previousDueBalance dueAdjustment attendanceDueManual currentSubscriptionStartedAt currentSubscriptionCreatedAt currentSubscriptionPaymentId currentSubscriptionAttendanceIds currentSubscriptionExcludedAttendanceIds attendancePackages subscriptionId')
       .populate('subscriptionId', 'totalSessions usedSessions remainingSessions startDate endDate status price');
     const childIds = children.map((child) => child._id);
     const [attendance, paymentSummaryMap] = await Promise.all([

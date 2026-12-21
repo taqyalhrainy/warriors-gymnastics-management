@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from '../components/Sidebar.jsx';
 import DataStatus from '../components/DataStatus.jsx';
 import { useSectionLoader, canShowEmpty } from '../hooks/useSectionLoader.js';
@@ -124,6 +125,14 @@ const PaymentsPage = () => {
   const [payments, setPayments] = useState([]);
   const [players, setPlayers] = useState([]);
   const [form, setForm] = useState(createInitialPaymentForm);
+  const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const player = players.find(item => item._id === location.state?.payPlayerId);
+    if (!player) return;
+    setForm(current => ({ ...current, payerMode: getPaymentPlayerMode(player), playerId: player._id }));
+    navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [players, location, navigate]);
   const [isPaymentUnlocked, setIsPaymentUnlocked] = useState(false);
   const [showPaymentUnlock, setShowPaymentUnlock] = useState(false);
   const [pendingPaymentView, setPendingPaymentView] = useState('');
@@ -953,7 +962,7 @@ const PaymentsPage = () => {
           </div>
         )}
         {viewingPaymentDetails && (
-          <div className="student-modal-backdrop" role="presentation" onClick={() => setViewingPayment(null)}>
+          <div className={showPlayerMessageModal ? "student-modal-backdrop alongside-message" : "student-modal-backdrop"} role="presentation" onClick={() => setViewingPayment(null)}>
             <section className="payment-detail-modal" role="dialog" aria-modal="true" aria-label="Payment subscription details" onClick={(event) => event.stopPropagation()}>
               <div className="student-modal-header">
                 <div>

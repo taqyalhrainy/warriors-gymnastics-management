@@ -1,3 +1,4 @@
+const { syncPackageAssignments } = require('../utils/packageAssignments');
 const Subscription = require('../models/Subscription');
 const Player = require('../models/Player');
 const Program = require('../models/Program');
@@ -22,6 +23,7 @@ const applySubscriptionToPlayer = async (player, subscription, { resetCycle = fa
     player.currentSubscriptionStartedAt = subscription.startDate;
     player.currentSubscriptionAttendanceIds = [];
     player.currentSubscriptionExcludedAttendanceIds = [];
+    syncPackageAssignments(player);
     beginSubscriptionPaymentProof(player);
   }
   if (subscription.status !== 'expired' && player.status === 'expired') player.status = 'active';

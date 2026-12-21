@@ -1,3 +1,6 @@
+const Attendance = require('../models/Attendance');
+const HistoryEntry = require('../models/HistoryEntry');
+const { syncPackageAssignments } = require('../utils/packageAssignments');
 const Player = require('../models/Player');
 const Parent = require('../models/Parent');
 const TrainingGroup = require('../models/TrainingGroup');
@@ -411,6 +414,9 @@ const updatePlayer = async (req, res, next) => {
       return res.status(400).json({ message: 'Invalid player ID.' });
     }
     const updates = cleanPlayerPayload(sanitizeObject(req.body));
+    const move = updates.moveAttendance;
+    delete updates.moveAttendance;
+    delete updates.attendancePackages;
     const expectedVersion = updates.expectedVersion;
     for (const key of ['expectedVersion', '__v', '_id', 'createdAt', 'isDeleted', 'deletedAt', 'noteUpdatedAt', 'preservedRemainingBalance', 'remainingBalancePolicyVersion', 'remainingBalancePreservedAt', 'currentSubscriptionCreatedAt', 'currentSubscriptionPaymentConfirmedAt', 'currentSubscriptionPaymentId']) delete updates[key];
     const requestedNewSubscription = Boolean(updates.newSubscription);
@@ -422,6 +428,27 @@ const updatePlayer = async (req, res, next) => {
     const startsNewSubscription = requestedNewSubscription;
     if (expectedVersion !== undefined && Number(expectedVersion) !== Number(player.__v || 0)) {
       return res.status(409).json({ message: 'This player changed while you were editing. Refresh before saving again.' });
+    }
+    const start = getCurrentSubscriptionStart(player);
+    const currentKey = start && getAppDateKey(start);
+    if (move) {
+      const { attendanceId, cycle } = move;
+      if (Object.keys(updates).length || requestedNewSubscription || !validateObjectId(attendanceId)
+        || typeof cycle !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(cycle)
+        || !await Attendance.exists({ _id: attendanceId, playerId: id })) {
+        return res.status(400).json({ message: 'Invalid attendance move.' });
+      }
+      if (cycle !== currentKey) {
+        const history = await HistoryEntry.find({ entityType: 'player', entityId: id })
+          .select('before.startDate before.currentSubscriptionStartedAt after.startDate after.currentSubscriptionStartedAt after.createdAt action').lean();
+        const exists = history.some(entry => [entry.before, entry.after].some(snapshot => {
+          const date = snapshot && (getCurrentSubscriptionStart(snapshot) || (entry.action === 'create' && snapshot.createdAt));
+          return date && getAppDateKey(date) === cycle;
+        }));
+        if (!exists) return res.status(409).json({ message: 'Package not found. Refresh attendance.' });
+      }
+      updates.attendancePackages = player.attendancePackages.filter(item => String(item.attendanceId) !== attendanceId);
+      updates.attendancePackages.push({ attendanceId, cycle });
     }
     const beforePlayer = await loadPlayerForHistory(id);
     const beforeSnapshot = snapshotPlayerDocument(beforePlayer);
@@ -498,7 +525,22 @@ const updatePlayer = async (req, res, next) => {
       // the later date and would create a second, phantom cycle in history.
       updates.currentSubscriptionStartedAt = getDateAtStartOfDay(updates.startDate);
     }
+    // Existing include/remove controls override only the records they explicitly change.
+    if (!move && !startsNewSubscription && !updates.startDate && player.attendancePackages.length) {
+      const fields = ['currentSubscriptionAttendanceIds', 'currentSubscriptionExcludedAttendanceIds'];
+      const changed = new Set();
+      for (const field of fields) {
+        if (!Array.isArray(updates[field])) continue;
+        const oldIds = new Set(player[field].map(String));
+        const newIds = new Set(updates[field].map(String));
+        for (const key of [...oldIds, ...newIds]) if (oldIds.has(key) !== newIds.has(key)) changed.add(key);
+      }
+      if (changed.size) updates.attendancePackages = player.attendancePackages.filter(item => !changed.has(String(item.attendanceId)));
+    }
     Object.assign(player, updates);
+    if (move || updates.startDate || startsNewSubscription || updates.currentSubscriptionStartedAt) {
+      syncPackageAssignments(player, startsNewSubscription ? null : currentKey);
+    }
     await player.save();
     for (const updateRelated of relatedUpdates) await updateRelated();
     if (
@@ -518,6 +560,7 @@ const updatePlayer = async (req, res, next) => {
       || typeof updates.endDate !== 'undefined'
       || typeof updates.packageClasses !== 'undefined'
       || typeof updates.currentSubscriptionStartedAt !== 'undefined'
+      || move
       || typeof updates.currentSubscriptionAttendanceIds !== 'undefined'
       || typeof updates.currentSubscriptionExcludedAttendanceIds !== 'undefined'
     ) {

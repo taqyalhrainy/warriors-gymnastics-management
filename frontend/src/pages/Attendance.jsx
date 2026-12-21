@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import usePackageMove from '../hooks/usePackageMove.js';
 import { Link } from 'react-router-dom';
 import Sidebar from '../components/Sidebar.jsx';
 import DataStatus from '../components/DataStatus.jsx';
@@ -231,6 +232,7 @@ const mergeStablePlayerFields = (incomingPlayer, fallbackPlayer = null) => ({
   startDate: authoritativeField(incomingPlayer, fallbackPlayer, 'startDate'),
   endDate: authoritativeField(incomingPlayer, fallbackPlayer, 'endDate'),
   currentSubscriptionStartedAt: authoritativeField(incomingPlayer, fallbackPlayer, 'currentSubscriptionStartedAt'),
+  attendancePackages: incomingPlayer?.attendancePackages ?? fallbackPlayer?.attendancePackages ?? [],
   currentSubscriptionAttendanceIds: Array.isArray(incomingPlayer?.currentSubscriptionAttendanceIds)
     ? incomingPlayer.currentSubscriptionAttendanceIds
     : (fallbackPlayer?.currentSubscriptionAttendanceIds || []),
@@ -2608,6 +2610,28 @@ const AttendancePage = () => {
     }
   };
 
+  const packageMove = usePackageMove(showSelectedPlayerAttendanceHistory && !isEditingSelectedPlayer && !editingAttendanceHistoryId && selectedPlayer?._id, async (record, cycle) => {
+    if (!selectedPlayer || pendingAttendanceHistoryIdRef.current) return;
+    const groupId = getPlayerAttendanceGroupId(selectedPlayer);
+    try {
+      setAttendanceHistoryPending(record._id);
+      const saved = await updatePlayer(selectedPlayer._id, {
+        __v: selectedPlayer.__v,
+        moveAttendance: { attendanceId: record._id, cycle }
+      });
+      const updated = withAttendancePresentCount(mergeStablePlayerFields(saved, selectedPlayer), selectedPlayerAttendanceHistory, '', groupId);
+      rememberLocalPlayerOverride(updated);
+      syncPlayerInAttendanceBoard(updated, selectedPlayerAttendanceHistory, groupId);
+      setSelectedPlayerIfOpen(updated);
+      if (isSelectedPlayerOpen(updated._id)) setOpenSubscriptionHistoryKey(cycle);
+      setMessage('Attendance moved');
+    } catch (error) {
+      window.alert(error.response?.data?.message || 'Unable to move attendance. Refresh and try again.');
+    } finally {
+      setAttendanceHistoryPending(null);
+    }
+  });
+
   const handleCountAttendanceInCurrentSubscription = async (record) => {
     if (!selectedPlayer?._id || !record?._id) {
       return;
@@ -3162,6 +3186,8 @@ const AttendancePage = () => {
     const currentCycleKey = getCurrentSubscriptionCycleStartValue();
     const isCurrentCycle = cycle.key === currentCycleKey;
     return records.filter((record) => {
+      const assigned = selectedPlayer?.attendancePackages?.find(item => item.attendanceId === record._id);
+      if (assigned) return assigned.cycle === cycle.key;
       if (isRecordExplicitlyCountedInCurrentSubscription(record)) {
         return isCurrentCycle;
       }
@@ -3462,7 +3488,7 @@ const AttendancePage = () => {
         )}
 
         {selectedPlayer && (
-          <div className="student-modal-backdrop" role="presentation" onClick={(event) => closeSelectedPlayer({ force: Boolean(event.nativeEvent?.modalExitConfirmed) })}>
+          <div className={showPlayerMessageModal ? "student-modal-backdrop alongside-message" : "student-modal-backdrop"} role="presentation" onClick={(event) => closeSelectedPlayer({ force: Boolean(event.nativeEvent?.modalExitConfirmed) })}>
             <section className="student-modal player-details-modal" role="dialog" aria-modal="true" aria-label={t('studentDetails')} onClick={(event) => event.stopPropagation()}>
               <div className="student-modal-header">
                 <div>
@@ -3475,6 +3501,7 @@ const AttendancePage = () => {
                       <button type="button" className="new-subscription-button compact" onClick={openSubscriptionModal}>
                         <span>New Subscription</span>
                       </button>
+                      <Link className="attendance-pay" to="/payments" state={{ payPlayerId: selectedPlayer._id }}>Pay</Link>
                       <button type="button" className="level-button compact" onClick={openLevelModal}>Level</button>
                       <button type="button" className="btn-primary" onClick={handleStartEditSelectedPlayer}>{t('edit')}</button>
                     </>
@@ -3812,6 +3839,9 @@ const AttendancePage = () => {
                     </div>
                     {showSelectedPlayerAttendanceHistory && (
                       <div className="student-history-list">
+                        <small role="status">{packageMove.held
+                          ? 'Drop on a package or click its header. Esc to cancel.'
+                          : 'Double-click a session to move it to another package.'}</small>
                         <DataStatus state={loadStates.selectedAttendance} />
                         <DataStatus state={loadStates.selectedHistory} />
                         {loadStates.selectedHistory?.loading || loadStates.selectedHistory?.error ? null : attendanceHistoryCycles.length ? attendanceHistoryCycles.map((cycle) => {
@@ -3824,7 +3854,7 @@ const AttendancePage = () => {
                           )).length;
                           return (
                             <div className="subscription-history-group" key={cycle.key}>
-                              <button type="button" className={`subscription-history-summary${isCurrentCycle ? ' is-current-subscription' : ''}`} onClick={() => setOpenSubscriptionHistoryKey(isOpen ? '' : cycle.key)}>
+                              <button type="button" {...packageMove.target(cycle)} className={`subscription-history-summary${isCurrentCycle ? ' is-current-subscription' : ''}`} onClick={() => { if (!packageMove.choose(cycle)) setOpenSubscriptionHistoryKey(isOpen ? '' : cycle.key); }}>
                                 <span>
                                   <strong>{cycle.packageName || 'Subscription'}</strong>
                                   {!cycle.records && <small>{formatDate(cycle.startDate)} - {formatDate(cycle.endDate)}</small>}
@@ -3836,7 +3866,8 @@ const AttendancePage = () => {
                                   {records.length ? records.map((record) => {
                                     const isCurrentRecord = isCurrentSubscriptionAttendanceRecord(record);
                                     return (
-                                      <div className={`student-history-row${isCurrentRecord ? ' is-current-subscription' : ''} attendance-history-${record.status}`} key={record._id}>
+                                      <div {...packageMove.row(record, cycle.key, Boolean(!record._id || pendingAttendanceHistoryId || editingAttendanceHistoryId || loadStates.selectedPlayer?.loading))}
+                                        className={`student-history-row${isCurrentCycle && isCurrentRecord && !isPlayerSubscriptionExpired(selectedPlayer) ? ' is-current-subscription' : ''} attendance-history-${record.status}`} key={record._id}>
                                         <span>{new Date(record.date).toLocaleDateString()}</span>
                                         <strong>{record.status}</strong>
                                         <span>{record.checkInTime ? new Date(record.checkInTime).toLocaleTimeString() : '-'}</span>

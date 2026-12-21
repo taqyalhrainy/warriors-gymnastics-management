@@ -156,15 +156,17 @@ const updateTodayAttendance = async (req, res, next) => {
     const previousStatus = previous?.status;
     const attendance = await Attendance.findOne(query);
 
-    const shouldNotify = isCurrentDate && status === 'present' && previousStatus !== 'present' && player.parentId?.userId;
+    const shouldNotify = previousStatus !== status && (isCurrentDate || Boolean(previousStatus)) && player.parentId?.userId;
     const attendanceTime = today.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Amman' });
     const [usage] = await Promise.all([
       safelyRunAttendanceSideEffect('subscription synchronization', () => synchronizeSubscriptionAttendanceUsage(player, today)),
       shouldNotify ? safelyRunAttendanceSideEffect('notification', () => createNotification({
         recipientUserId: player.parentId.userId._id,
         playerId: player._id,
-        title: 'Attendance Registered',
-        message: `تم تسجيل حضور ابنكم ${player.fullName} في نادي Warriors Gymnastics الساعة ${attendanceTime}.`,
+        title: status === 'present' ? 'Attendance Registered' : 'Absence Registered',
+        message: previousStatus
+          ? `تم تصحيح سجل ${player.fullName} ليوم ${toStoredDateKey(dateOnly)} إلى ${status === 'present' ? 'حضور' : 'غياب'} في نادي Warriors Gymnastics.`
+          : `تم تسجيل ${status === 'present' ? 'حضور' : 'غياب'} ابنكم ${player.fullName} في نادي Warriors Gymnastics الساعة ${attendanceTime}.`,
         type: 'attendance',
         isRead: false
       }, { waitForPush: false })) : Promise.resolve(),

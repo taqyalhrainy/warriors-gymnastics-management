@@ -83,6 +83,7 @@ const buildPlayerRestorePayload = (snapshot) => ({
   currentSubscriptionCreatedAt: asDate(snapshot.currentSubscriptionCreatedAt) || null,
   currentSubscriptionPaymentConfirmedAt: asDate(snapshot.currentSubscriptionPaymentConfirmedAt) || null,
   currentSubscriptionPaymentId: asObjectId(snapshot.currentSubscriptionPaymentId) || null,
+  attendancePackages: snapshot.attendancePackages || [],
   currentSubscriptionAttendanceIds: Array.isArray(snapshot.currentSubscriptionAttendanceIds)
     ? snapshot.currentSubscriptionAttendanceIds.map(asObjectId).filter(Boolean)
     : [],

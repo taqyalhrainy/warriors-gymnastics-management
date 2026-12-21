@@ -51,7 +51,7 @@ export const countAttendanceForCycle = (records, player, cycleStart = attendance
 export const mergeCurrentAttendanceState = (snapshot, current) => {
   const result = { ...snapshot };
   for (const key of ['startDate', 'endDate', 'currentSubscriptionStartedAt',
-    'currentSubscriptionAttendanceIds', 'currentSubscriptionExcludedAttendanceIds',
+    'currentSubscriptionAttendanceIds', 'currentSubscriptionExcludedAttendanceIds', 'attendancePackages',
     'packageClasses', 'packageHours', 'packageName', 'subscriptionId',
     'attendancePresentCount', 'status', 'subscriptionNeedsAttention']) {
     if (Object.hasOwn(current, key)) result[key] = current[key];

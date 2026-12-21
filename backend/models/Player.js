@@ -26,6 +26,7 @@ const playerSchema = new mongoose.Schema({
   currentSubscriptionCreatedAt: { type: Date },
   currentSubscriptionPaymentConfirmedAt: { type: Date },
   currentSubscriptionPaymentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Payment' },
+  attendancePackages: [{ _id: false, attendanceId: { type: mongoose.Schema.Types.ObjectId, required: true }, cycle: { type: String, required: true } }],
   currentSubscriptionAttendanceIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Attendance' }],
   currentSubscriptionExcludedAttendanceIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Attendance' }],
   packageName: { type: String, trim: true, default: '' },

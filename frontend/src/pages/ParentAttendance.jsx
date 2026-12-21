@@ -113,6 +113,8 @@ const getAttendanceRecordsForSubscription = (records, child, cycle, cycles, isCu
   const explicitIds = new Set((child.currentSubscriptionAttendanceIds || []).map(String));
 
   return records.filter((record) => {
+    const assigned = child.attendancePackages?.find(item => item.attendanceId === record._id);
+    if (assigned) return assigned.cycle === cycle.key;
     if (explicitIds.has(String(record._id))) {
       return isCurrentCycle;
     }
