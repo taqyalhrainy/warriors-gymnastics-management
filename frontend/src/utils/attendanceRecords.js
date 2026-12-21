@@ -11,6 +11,24 @@ export const authoritativeField = (incoming, fallback, key, defaultValue) => {
   return defaultValue;
 };
 
+// Mirror the server's assignment and current-package counters until the save returns.
+export const previewPackageMove = (player, record, cycle, currentCycle) => {
+  const attendanceId = id(record);
+  const membership = (values, include) => {
+    const remaining = (values || []).filter(value => id(value) !== attendanceId);
+    return include ? [...remaining, attendanceId] : remaining;
+  };
+  return {
+    ...player,
+    attendancePackages: [
+      ...(player.attendancePackages || []).filter(item => id(item.attendanceId) !== attendanceId),
+      { attendanceId, cycle }
+    ],
+    currentSubscriptionAttendanceIds: membership(player.currentSubscriptionAttendanceIds, cycle === currentCycle),
+    currentSubscriptionExcludedAttendanceIds: membership(player.currentSubscriptionExcludedAttendanceIds, cycle !== currentCycle)
+  };
+};
+
 export const isAttendanceInCycle = (record, player, cycleStart) => {
   if ((player?.currentSubscriptionExcludedAttendanceIds || []).some((value) => id(value) === id(record._id))) return false;
   if ((player?.currentSubscriptionAttendanceIds || []).some((value) => id(value) === id(record._id))) return true;

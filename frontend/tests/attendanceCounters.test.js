@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attendanceCycleStart, authoritativeField, countAttendanceForCycle, packageCounter, mergeCurrentAttendanceState, isAttendanceSubscriptionExpired, isParentSubscriptionRed, getLatestSubscriptionCycleIndex } from '../src/utils/attendanceRecords.js';
+import { previewPackageMove, attendanceCycleStart, authoritativeField, countAttendanceForCycle, packageCounter, mergeCurrentAttendanceState, isAttendanceSubscriptionExpired, isParentSubscriptionRed, getLatestSubscriptionCycleIndex } from '../src/utils/attendanceRecords.js';
 
 const player = { _id: 'a', status: 'active', startDate: '2026-08-01', currentSubscriptionStartedAt: '2026-09-20',
   endDate: '2026-10-20', packageClasses: 8,
@@ -75,4 +75,18 @@ test('an explicit empty server value clears stale attendance and subscription da
     assert.equal(authoritativeField(fresh, stale, key), fresh[key]);
   }
   assert.equal(authoritativeField({}, stale, 'todayAttendance'), stale.todayAttendance);
+});
+
+test('moving a class previews membership and counts without mutating rollback data', () => {
+  const player = { _id: 'p', currentSubscriptionAttendanceIds: ['other'] };
+  const record = { _id: 'r', playerId: 'p', date: '2026-12-15', status: 'present' };
+  const current = '2026-12-01';
+  const past = previewPackageMove(player, record, '2026-11-01', current);
+  assert.equal(countAttendanceForCycle([record], past, current), 0);
+  assert.equal(countAttendanceForCycle([record], player, current), 1);
+  const returned = previewPackageMove(past, record, current, current);
+  assert.deepEqual(returned.attendancePackages, [{ attendanceId: 'r', cycle: current }]);
+  assert.deepEqual(returned.currentSubscriptionAttendanceIds, ['other', 'r']);
+  assert.equal(countAttendanceForCycle([record], returned, current), 1);
+  assert.equal(countAttendanceForCycle([{ ...record, status: 'absent' }], returned, current), 0);
 });

@@ -16,7 +16,7 @@ import { useLanguage } from '../context/LanguageContext.jsx';
 import { normalizeDigits, parseLocalizedNumber } from '../utils/numberInput.js';
 import { compressProfileImage } from '../utils/imageUpload.js';
 import { getCacheVersion } from '../services/cache.js';
-import { attachAttendanceRecords, isAttendanceInCycle, getUnassignedAttendance, attendanceCycleStart, authoritativeField, packageCounter, countAttendanceForCycle, mergeCurrentAttendanceState, isAttendanceSubscriptionExpired } from '../utils/attendanceRecords.js';
+import { previewPackageMove, attachAttendanceRecords, isAttendanceInCycle, getUnassignedAttendance, attendanceCycleStart, authoritativeField, packageCounter, countAttendanceForCycle, mergeCurrentAttendanceState, isAttendanceSubscriptionExpired } from '../utils/attendanceRecords.js';
 import { formatPlayerNoteTimestamp } from '../utils/playerNoteTimestamp.js';
 import { parseManualAttendanceDue } from '../utils/attendanceDue.js';
 
@@ -2611,24 +2611,34 @@ const AttendancePage = () => {
   };
 
   const packageMove = usePackageMove(showSelectedPlayerAttendanceHistory && !isEditingSelectedPlayer && !editingAttendanceHistoryId && selectedPlayer?._id, async (record, cycle) => {
-    if (!selectedPlayer || pendingAttendanceHistoryIdRef.current) return;
+    if (!selectedPlayer || pendingAttendanceHistoryIdRef.current || pendingSelectedPlayerMutationRef.current) return;
     const groupId = getPlayerAttendanceGroupId(selectedPlayer);
+    const mutation = beginSelectedPlayerMutation('move-attendance');
+    const preview = previewPackageMove(selectedPlayer, record, cycle, getCurrentSubscriptionCycleStartValue());
+    const showPlayer = player => {
+      if (!isLatestSelectedPlayerMutation(mutation)) return;
+      const updated = withAttendancePresentCount(player, selectedPlayerAttendanceHistory, '', groupId);
+      rememberLocalPlayerOverride(updated);
+      syncPlayerInAttendanceBoard(updated, selectedPlayerAttendanceHistory, groupId);
+      setSelectedPlayerIfOpen(updated, { updateForm: false });
+    };
     try {
       setAttendanceHistoryPending(record._id);
+      showPlayer(preview);
+      setOpenSubscriptionHistoryKey(cycle);
       const saved = await updatePlayer(selectedPlayer._id, {
         __v: selectedPlayer.__v,
         moveAttendance: { attendanceId: record._id, cycle }
       });
-      const updated = withAttendancePresentCount(mergeStablePlayerFields(saved, selectedPlayer), selectedPlayerAttendanceHistory, '', groupId);
-      rememberLocalPlayerOverride(updated);
-      syncPlayerInAttendanceBoard(updated, selectedPlayerAttendanceHistory, groupId);
-      setSelectedPlayerIfOpen(updated);
-      if (isSelectedPlayerOpen(updated._id)) setOpenSubscriptionHistoryKey(cycle);
+      showPlayer(mergeStablePlayerFields(saved, preview));
       setMessage('Attendance moved');
     } catch (error) {
-      window.alert(error.response?.data?.message || 'Unable to move attendance. Refresh and try again.');
+      showPlayer(selectedPlayer);
+      if (isCurrentSelectedPlayerMutation(mutation)) setOpenSubscriptionHistoryKey(openSubscriptionHistoryKey);
+      window.alert(error.response?.data?.message || 'Unable to confirm the move. Refresh attendance to check.');
     } finally {
       setAttendanceHistoryPending(null);
+      finishSelectedPlayerMutation(mutation);
     }
   });
 
@@ -3488,7 +3498,7 @@ const AttendancePage = () => {
         )}
 
         {selectedPlayer && (
-          <div className={showPlayerMessageModal ? "student-modal-backdrop alongside-message" : "student-modal-backdrop"} role="presentation" onClick={(event) => closeSelectedPlayer({ force: Boolean(event.nativeEvent?.modalExitConfirmed) })}>
+          <div className={showPlayerMessageModal ? "student-modal-backdrop alongside-message" : "student-modal-backdrop"} role="presentation" onClick={(event) => showPlayerMessageModal ? closePlayerMessageModal() : closeSelectedPlayer({ force: Boolean(event.nativeEvent?.modalExitConfirmed) })}>
             <section className="student-modal player-details-modal" role="dialog" aria-modal="true" aria-label={t('studentDetails')} onClick={(event) => event.stopPropagation()}>
               <div className="student-modal-header">
                 <div>
@@ -3839,9 +3849,9 @@ const AttendancePage = () => {
                     </div>
                     {showSelectedPlayerAttendanceHistory && (
                       <div className="student-history-list">
-                        <small role="status">{packageMove.held
+                        <small role="status">{pendingSelectedPlayerMutation === 'move-attendance' ? 'Saving move…' : packageMove.held
                           ? 'Drop on a package or click its header. Esc to cancel.'
-                          : 'Double-click a session to move it to another package.'}</small>
+                          : 'Drag a session onto another package, or double-click to select it.'}</small>
                         <DataStatus state={loadStates.selectedAttendance} />
                         <DataStatus state={loadStates.selectedHistory} />
                         {loadStates.selectedHistory?.loading || loadStates.selectedHistory?.error ? null : attendanceHistoryCycles.length ? attendanceHistoryCycles.map((cycle) => {
@@ -3866,7 +3876,7 @@ const AttendancePage = () => {
                                   {records.length ? records.map((record) => {
                                     const isCurrentRecord = isCurrentSubscriptionAttendanceRecord(record);
                                     return (
-                                      <div {...packageMove.row(record, cycle.key, Boolean(!record._id || pendingAttendanceHistoryId || editingAttendanceHistoryId || loadStates.selectedPlayer?.loading))}
+                                      <div {...packageMove.row(record, cycle.key, Boolean(!record._id || pendingAttendanceHistoryId || pendingSelectedPlayerMutation || editingAttendanceHistoryId || loadStates.selectedPlayer?.loading))}
                                         className={`student-history-row${isCurrentCycle && isCurrentRecord && !isPlayerSubscriptionExpired(selectedPlayer) ? ' is-current-subscription' : ''} attendance-history-${record.status}`} key={record._id}>
                                         <span>{new Date(record.date).toLocaleDateString()}</span>
                                         <strong>{record.status}</strong>

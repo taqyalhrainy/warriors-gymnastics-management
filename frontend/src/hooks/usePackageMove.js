@@ -6,31 +6,52 @@ export default function usePackageMove(playerId, move) {
   const last = useRef(null);
   const drag = useRef(null);
 
-  function cancel() {
-    cancelAnimationFrame(drag.current?.frame);
+  function stopTracking() {
+    const point = drag.current;
+    if (!point) return;
+    cancelAnimationFrame(point.frame);
+    point.preview?.remove();
     drag.current = null;
+  }
+
+  function cancel() {
+    stopTracking();
     last.current = null;
     setHeld(null);
     setHover('');
   }
 
-  useEffect(() => { cancel(); }, [playerId]);
   useEffect(() => {
-    if (!held) return;
+    cancel();
     const escape = event => { if (event.key === 'Escape') cancel(); };
     window.addEventListener('keydown', escape);
     window.addEventListener('blur', cancel);
     return () => {
-      cancelAnimationFrame(drag.current?.frame);
+      stopTracking();
       window.removeEventListener('keydown', escape);
       window.removeEventListener('blur', cancel);
     };
-  }, [held]);
+  }, [playerId]);
+
+  function lift(point) {
+    const bounds = point.row.getBoundingClientRect();
+    point.offsetX = point.x - bounds.left;
+    point.offsetY = point.y - bounds.top;
+    const preview = point.row.cloneNode(true);
+    preview.removeAttribute('data-session');
+    preview.setAttribute('aria-hidden', 'true');
+    preview.inert = true;
+    preview.classList.add('session-drag-preview');
+    preview.style.width = bounds.width + 'px';
+    point.preview = document.body.appendChild(preview);
+    setHeld({ record: point.record, source: point.source });
+  }
 
   const under = (x, y) => document.elementFromPoint(x, y)?.closest('[data-package-key]')?.dataset.packageKey || '';
   function track() {
     const point = drag.current;
-    if (!point || !point.moved) return;
+    if (!point?.preview) return;
+    point.preview.style.transform = `translate3d(${point.x - point.offsetX}px, ${point.y - point.offsetY}px, 0) rotate(-1deg)`;
     const rect = point.panel.getBoundingClientRect();
     if (point.y < rect.top + 48) point.panel.scrollTop -= 10;
     if (point.y > rect.bottom - 48) point.panel.scrollTop += 10;
@@ -62,31 +83,29 @@ export default function usePackageMove(playerId, move) {
         const now = performance.now();
         const twice = last.current?.id === record._id && now - last.current.time < 450;
         last.current = { id: record._id, time: now };
-        if (!twice && held?.record._id !== record._id) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { x: event.clientX, y: event.clientY, panel: event.currentTarget.closest('.student-modal') };
-        setHeld({ record, source });
+        const row = event.currentTarget;
+        row.setPointerCapture(event.pointerId);
+        drag.current = { x: event.clientX, y: event.clientY, panel: row.closest('.student-modal'), row, record, source };
+        if (twice) setHeld({ record, source });
       },
       onPointerMove(event) {
         const point = drag.current;
         if (!point || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-        if (!point.moved && Math.hypot(point.x - event.clientX, point.y - event.clientY) < 5) return;
+        if (!point.preview) {
+          if (Math.hypot(point.x - event.clientX, point.y - event.clientY) < 3) return;
+          lift(point);
+        }
         point.x = event.clientX;
         point.y = event.clientY;
-        point.moved = true;
         if (!point.frame) track();
       },
-      onPointerCancel() {
-        // A touch scroll cancels pointer capture. Keep the session selected for tap-to-drop.
-        if (drag.current) {
-          cancelAnimationFrame(drag.current.frame);
-          drag.current = null;
-          setHover('');
-        }
+      onLostPointerCapture() {
+        if (drag.current) cancel();
       },
+      onPointerCancel: cancel,
       onPointerUp(event) {
         if (!drag.current) return;
-        if (!drag.current.moved) { drag.current = null; return; }
+        if (!drag.current.preview) { stopTracking(); return; }
         const cycle = under(event.clientX, event.clientY);
         cancel();
         if (cycle && cycle !== source) move(record, cycle);

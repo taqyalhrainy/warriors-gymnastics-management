@@ -962,7 +962,7 @@ const PaymentsPage = () => {
           </div>
         )}
         {viewingPaymentDetails && (
-          <div className={showPlayerMessageModal ? "student-modal-backdrop alongside-message" : "student-modal-backdrop"} role="presentation" onClick={() => setViewingPayment(null)}>
+          <div className={showPlayerMessageModal ? "student-modal-backdrop alongside-message" : "student-modal-backdrop"} role="presentation" onClick={() => showPlayerMessageModal ? !isSendingPlayerMessage && setShowPlayerMessageModal(false) : setViewingPayment(null)}>
             <section className="payment-detail-modal" role="dialog" aria-modal="true" aria-label="Payment subscription details" onClick={(event) => event.stopPropagation()}>
               <div className="student-modal-header">
                 <div>

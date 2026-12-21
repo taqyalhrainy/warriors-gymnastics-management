@@ -8932,14 +8932,30 @@ body.theme-dark .parent-sidebar .sidebar-links a:hover {
 }
 .student-modal-backdrop.alongside-message { padding-inline-end: calc(41vw + 10px); }
 .alongside-message > section { max-width: 100%; min-width: 0; }
+html:has(.alongside-message), body:has(.alongside-message) { overflow: hidden; }
+.alongside-message > section, .player-message-modal { overscroll-behavior: contain; }
 .alongside-message ~ .player-message-modal-backdrop {
+  pointer-events: none;
   background: transparent;
   padding-inline-start: calc(59vw + 10px);
 }
-.alongside-message ~ .player-message-modal-backdrop > section { min-width: 0; justify-self: start; }
+.alongside-message ~ .player-message-modal-backdrop > section { pointer-events: auto; min-width: 0; justify-self: start; }
 @media (max-width: 960px) {
   .student-modal-backdrop.alongside-message { padding: 10px 10px 66dvh; }
   .alongside-message > section { max-height: 32dvh; }
   .alongside-message ~ .player-message-modal-backdrop { padding: 36dvh 10px 10px; }
   .alongside-message ~ .player-message-modal-backdrop > section { max-height: 61dvh; justify-self: center; }
 }
+
+.student-history-row.session-drag-preview {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 1800;
+  pointer-events: none;
+  user-select: none;
+  margin: 0;
+  background-color: var(--surface);
+  box-shadow: 0 12px 30px #0f172a38, 0 0 0 2px #0d9488;
+  opacity: .93;
+}
+body:has(.session-drag-preview) .student-history-row[data-session="held"] { opacity: .32; }
