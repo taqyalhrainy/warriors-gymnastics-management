@@ -28,11 +28,11 @@ test('historical group views retain current cycle fields and cannot restore the 
   assert.equal(isAttendanceSubscriptionExpired(historical, new Date('2026-09-29')), false);
 });
 
-test('counts are per player and unique class date, with explicit inclusion and exclusion', () => {
+test('counts are per player and unique attendance record, with explicit inclusion and exclusion', () => {
   const changed = { ...player, currentSubscriptionAttendanceIds: ['r1'], currentSubscriptionExcludedAttendanceIds: ['r20'] };
-  const mixed = [...records, { ...records[6], _id: 'duplicate', groupId: 'second' },
+  const mixed = [...records, { ...records[6], _id: 'second-class', groupId: 'second' },
     { ...records[0], _id: 'other', playerId: 'b', date: '2026-09-23' }];
-  assert.equal(countAttendanceForCycle(mixed, changed), 3);
+  assert.equal(countAttendanceForCycle(mixed, changed), 4);
   assert.equal(countAttendanceForCycle(mixed, { ...changed, _id: 'b', currentSubscriptionAttendanceIds: [] }), 1);
   assert.equal(countAttendanceForCycle(records, { _id: 'a', packageClasses: 8 }), 8);
   assert.equal(countAttendanceForCycle([], player), 0);
@@ -89,4 +89,28 @@ test('moving a class previews membership and counts without mutating rollback da
   assert.deepEqual(returned.currentSubscriptionAttendanceIds, ['other', 'r']);
   assert.equal(countAttendanceForCycle([record], returned, current), 1);
   assert.equal(countAttendanceForCycle([{ ...record, status: 'absent' }], returned, current), 0);
+});
+
+test('12 classes over 11 days count as 12 on the card and in the package, including after a transfer', () => {
+  const child = { _id: 'a', startDate: '2026-11-24', packageClasses: 12 };
+  const rows = Array.from({ length: 11 }, (_, index) => ({
+    _id: String(index), playerId: 'a', groupId: 'g1', status: 'present',
+    date: new Date(Date.UTC(2026, 10, 24 + index)).toISOString()
+  }));
+  rows.push({ ...rows[0], _id: 'absent', status: 'absent', date: '2026-12-21' });
+  const verify = (state, used) => {
+    const count = countAttendanceForCycle(rows, state);
+    assert.deepEqual(packageCounter({ ...state, attendancePresentCount: count }), { used, total: 12 });
+    assert.equal(countAttendanceForCycle([...rows, rows[0]], state), used);
+  };
+  verify(child, 11);
+  const extra = { ...rows[0], _id: 'extra', groupId: 'g2' };
+  rows.push(extra);
+  verify(child, 12);
+  rows.push({ ...extra, _id: 'over', date: '2026-12-22' });
+  verify(child, 13);
+  rows.pop();
+  const moved = previewPackageMove(child, extra, '2026-10-01', child.startDate);
+  verify(moved, 11);
+  verify(previewPackageMove(moved, extra, child.startDate, child.startDate), 12);
 });

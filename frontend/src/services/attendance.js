@@ -30,11 +30,11 @@ export const cancelTodayAttendance = async (data) => {
   return response.data;
 };
 
-export const fetchAttendanceByPlayer = async (playerId) => {
+export const fetchAttendanceByPlayer = async (playerId, options = {}) => {
   return fetchCached(`attendance:player:${playerId}`, async () => {
     const response = await api.get(`/attendance/player/${playerId}`);
     return response.data;
-  });
+  }, options);
 };
 
 export const getCachedAttendanceByPlayer = (playerId) => getCachedValue(`attendance:player:${playerId}`);

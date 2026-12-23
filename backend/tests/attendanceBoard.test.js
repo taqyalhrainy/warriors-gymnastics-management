@@ -23,7 +23,7 @@ test('batch board preserves group counters with one player query and one attenda
     { _id: 'early', playerId: 'p', date: '2026-08-01' },
     { _id: 'normal', playerId: 'p', date: '2026-09-01' },
     { _id: 'third', playerId: 'p', date: '2026-09-03' },
-    { _id: 'duplicate', playerId: 'p', date: '2026-09-01' },
+    { _id: 'second-class', playerId: 'p', groupId: 'b', date: '2026-09-01' },
     { _id: 'excluded', playerId: 'p', date: '2026-09-02' }
   ];
   const query = (rows) => ({ sort() { return this; }, populate() { return this; }, select() { return this; }, lean() { return Promise.resolve(rows); }, then(resolve, reject) { return Promise.resolve(rows).then(resolve, reject); } });
@@ -61,7 +61,7 @@ test('batch board preserves group counters with one player query and one attenda
   assert.equal(playerQueries, 1);
   assert.equal(projections[0].profileImage, 0);
   assert.equal(attendanceQueries, 1);
-  assert.equal(board.players[0].attendancePresentCount, 3);
+  assert.equal(board.players[0].attendancePresentCount, 4);
   const { countAttendanceForCycle, packageCounter } = await import('../../frontend/src/utils/attendanceRecords.js');
   for (const player of board.players) {
     const counted = countAttendanceForCycle(records.map((record) => ({ ...record, status: 'present' })), player);

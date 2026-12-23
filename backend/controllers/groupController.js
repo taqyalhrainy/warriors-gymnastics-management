@@ -331,7 +331,7 @@ const loadGroupPlayers = async (id, compact = false, scope = null) => {
         status: 'present'
       }).select('playerId date checkInTime').lean()
       : [];
-    const presentDatesByPlayerId = new Map();
+    const presentIdsByPlayerId = new Map();
 
     presentRecords.forEach((record) => {
       const playerId = String(record.playerId);
@@ -344,17 +344,17 @@ const loadGroupPlayers = async (id, compact = false, scope = null) => {
       const isInCurrentCycle = !cycleStart || isExplicitlyCounted || recordDate >= getDateOnly(cycleStart);
 
       if (isInCurrentCycle) {
-        if (!presentDatesByPlayerId.has(playerId)) {
-          presentDatesByPlayerId.set(playerId, new Set());
+        if (!presentIdsByPlayerId.has(playerId)) {
+          presentIdsByPlayerId.set(playerId, new Set());
         }
-        presentDatesByPlayerId.get(playerId).add(recordDate.toISOString().split('T')[0]);
+        presentIdsByPlayerId.get(playerId).add(String(record._id));
       }
     });
 
     return players.map((player) => ({
       ...formatPlayerResponse(player, resolvedNoteTimestamps),
       attendanceGroupId: id,
-      attendancePresentCount: presentDatesByPlayerId.get(String(player._id))?.size || 0,
+      attendancePresentCount: presentIdsByPlayerId.get(String(player._id))?.size || 0,
       paymentRemainingAmount: player.attendanceDueManual
         ? Number(player.previousDueBalance || 0) - Number(player.dueAdjustment || 0)
         : 0

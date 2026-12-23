@@ -171,7 +171,7 @@ const getAttendancePresentCountMap = async (players) => {
     playerId: { $in: playerIds },
     status: 'present'
   }).select('_id playerId date').lean();
-  const presentDatesByPlayerId = new Map();
+  const presentIdsByPlayerId = new Map();
 
   presentRecords.forEach((record) => {
     const playerId = String(record.playerId);
@@ -183,16 +183,14 @@ const getAttendancePresentCountMap = async (players) => {
     const isInCurrentCycle = !cycleStart || isExplicitlyCounted || recordDate >= getDateOnly(cycleStart);
     if (!isInCurrentCycle) return;
 
-    if (!presentDatesByPlayerId.has(playerId)) {
-      presentDatesByPlayerId.set(playerId, new Set());
+    if (!presentIdsByPlayerId.has(playerId)) {
+      presentIdsByPlayerId.set(playerId, new Set());
     }
-    presentDatesByPlayerId.get(playerId).add(recordDate.toISOString().split('T')[0]);
+    presentIdsByPlayerId.get(playerId).add(String(record._id));
   });
 
   return new Map(players.map((player) => {
-    const totalClasses = Number(player.packageClasses || player.subscriptionId?.totalSessions || 0) || Number.MAX_SAFE_INTEGER;
-    const presentCount = presentDatesByPlayerId.get(String(player._id))?.size || 0;
-    return [String(player._id), Math.min(totalClasses, presentCount)];
+    return [String(player._id), presentIdsByPlayerId.get(String(player._id))?.size || 0];
   }));
 };
 

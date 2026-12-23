@@ -512,27 +512,24 @@ const AttendancePage = () => {
   };
 
   const applyLocalPlayerAttendanceOverrides = (records, playerId) => {
-    const recordsByKey = new Map((records || []).map((record) => [
-      getLocalAttendanceOverrideKey(getDateInputValue(record.date), record.playerId, record.groupId),
-      record
-    ]));
+    const rows = [...(records || [])];
     getActiveAttendanceOverrides().forEach(([key, override]) => {
       if (override.playerId !== getEntityId(playerId)) return;
-      const serverRecord = recordsByKey.get(key);
+      const index = rows.findIndex(record => override.record?._id
+        ? getEntityId(record) === getEntityId(override.record)
+        : getLocalAttendanceOverrideKey(getDateInputValue(record.date), record.playerId, record.groupId) === key);
       if (override.record === null) {
-        if (!serverRecord) {
-          localAttendanceOverridesRef.current.delete(key);
-        }
-        recordsByKey.delete(key);
-        return;
-      }
-      if (isMatchingAttendanceRecord(serverRecord, override.record)) {
+        if (index < 0) localAttendanceOverridesRef.current.delete(key);
+        else rows.splice(index, 1);
+      } else if (isMatchingAttendanceRecord(rows[index], override.record)) {
         localAttendanceOverridesRef.current.delete(key);
-        return;
+      } else if (index < 0) {
+        rows.push(override.record);
+      } else {
+        rows[index] = override.record;
       }
-      recordsByKey.set(key, override.record);
     });
-    return [...recordsByKey.values()].sort((first, second) => new Date(second.date) - new Date(first.date));
+    return rows.sort((first, second) => new Date(second.date) - new Date(first.date));
   };
   const selectedAttendanceDateLabel = isViewingToday
     ? 'Today'
@@ -714,6 +711,7 @@ const AttendancePage = () => {
           const mergedPlayer = {
             ...loadedPlayer,
             ...mergeStablePlayerFields(overridePlayer, loadedPlayer || fallbackPlayer),
+            attendancePresentCount: loadedPlayer?.attendancePresentCount ?? overridePlayer.attendancePresentCount,
             attendanceGroupId: groupId,
             todayAttendance: loadedPlayer?.todayAttendance || null
           };
@@ -733,7 +731,7 @@ const AttendancePage = () => {
   };
 
   const loadAttendanceBoard = async (options = {}) => {
-    const force = Boolean(options.force);
+    let force = Boolean(options.force);
     const silent = Boolean(options.silent);
     const date = options.date || selectedAttendanceDate;
     const viewingToday = date === todayDateValue;
@@ -748,17 +746,17 @@ const AttendancePage = () => {
       setMarksLoading(false);
       const cachedBoardWithOverrides = applyLocalPlayerOverridesToGroups(attendanceBoardCache);
       attendanceBoardCache = cachedBoardWithOverrides;
-      attendanceBoardCacheTimestamp = Date.now();
       groupColumnsRef.current = cachedBoardWithOverrides;
       setGroupColumns(cachedBoardWithOverrides);
       loadedAttendanceDateRef.current = date;
       setIsLoading(false);
       setIsRefreshing(false);
-      return cachedBoardWithOverrides;
+      // Show the cached board immediately, then reconcile marks made at reception.
+      force = true;
     }
 
     try {
-      if (!silent) {
+      if (!silent && !hasCachedBoardForDate) {
         if (loadedDateAtStart !== date) {
           setIsLoading(true);
         } else {
@@ -815,7 +813,7 @@ const AttendancePage = () => {
       groupColumnsRef.current = groupsWithTodayAttendance;
       setGroupColumns(groupsWithTodayAttendance);
       loadedAttendanceDateRef.current = date;
-      setMessage(`${date === todayDateValue ? 'Today' : new Date(`${date}T00:00:00`).toLocaleDateString()} attendance loaded`);
+      if (!silent) setMessage(`${date === todayDateValue ? 'Today' : new Date(`${date}T00:00:00`).toLocaleDateString()} attendance loaded`);
       return groupsWithTodayAttendance;
     } catch (err) {
       if (requestId === attendanceLoadRequestIdRef.current) {
@@ -835,6 +833,18 @@ const AttendancePage = () => {
   useEffect(() => {
     loadAttendanceBoard({ date: selectedAttendanceDate });
   }, []);
+
+  useEffect(() => {
+    const refreshOnReturn = () => {
+      if (document.hidden || isAttendanceDateOutOfRange || selectedPlayerRef.current
+        || pendingAttendanceKeysRef.current.size || pendingSelectedPlayerMutationRef.current
+        || pendingAttendanceHistoryIdRef.current || loadedAttendanceDateRef.current !== selectedAttendanceDate
+        || isRefreshing || marksLoading) return;
+      loadAttendanceBoard({ date: selectedAttendanceDate, force: true, silent: true });
+    };
+    window.addEventListener('focus', refreshOnReturn);
+    return () => window.removeEventListener('focus', refreshOnReturn);
+  }, [selectedAttendanceDate, isAttendanceDateOutOfRange, isRefreshing, marksLoading]);
 
   useEffect(() => {
     groupColumnsRef.current = groupColumns;
@@ -1691,7 +1701,7 @@ const AttendancePage = () => {
           setSelectedPlayer(latest);
           if (!selectedPlayerFormDirtyRef.current) setSelectedPlayerForm(createSelectedPlayerForm(latest));
         }),
-        loadSection('selectedAttendance', () => fetchAttendanceByPlayer(player._id), (records) => {
+        loadSection('selectedAttendance', () => fetchAttendanceByPlayer(player._id, { force: true }), (records) => {
           if (requestId === selectedPlayerLoadRequestIdRef.current) {
             setSelectedPlayerAttendanceHistory(getRecentAttendanceRecords(applyLocalPlayerAttendanceOverrides(records, player._id)));
           }
@@ -3854,14 +3864,13 @@ const AttendancePage = () => {
                           : 'Drag a session onto another package, or double-click to select it.'}</small>
                         <DataStatus state={loadStates.selectedAttendance} />
                         <DataStatus state={loadStates.selectedHistory} />
-                        {loadStates.selectedHistory?.loading || loadStates.selectedHistory?.error ? null : attendanceHistoryCycles.length ? attendanceHistoryCycles.map((cycle) => {
+                        {loadStates.selectedAttendance?.loading || loadStates.selectedAttendance?.error || loadStates.selectedHistory?.loading || loadStates.selectedHistory?.error ? null : attendanceHistoryCycles.length ? attendanceHistoryCycles.map((cycle) => {
                           const records = cycle.records || getAttendanceRecordsForSubscription(selectedPlayerAttendanceHistory, cycle, selectedPlayerSubscriptionHistory);
                           const isOpen = openSubscriptionHistoryKey === cycle.key;
                           const isCurrentCycle = cycle.key === getCurrentSubscriptionCycleStartValue();
-                          const presentCount = records.filter((record) => (
-                            record.status === 'present'
-                            && (!isCurrentCycle || isAttendanceRecordInSubscriptionCycle(record, selectedPlayer))
-                          )).length;
+                          const presentCount = isCurrentCycle
+                            ? countAttendanceForCycle(selectedPlayerAttendanceHistory, selectedPlayer)
+                            : countAttendanceForCycle(records);
                           return (
                             <div className="subscription-history-group" key={cycle.key}>
                               <button type="button" {...packageMove.target(cycle)} className={`subscription-history-summary${isCurrentCycle ? ' is-current-subscription' : ''}`} onClick={() => { if (!packageMove.choose(cycle)) setOpenSubscriptionHistoryKey(isOpen ? '' : cycle.key); }}>

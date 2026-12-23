@@ -4,7 +4,7 @@ const Payment = require('../models/Payment');
 const TrainingGroup = require('../models/TrainingGroup');
 const HistoryEntry = require('../models/HistoryEntry');
 require('../models/Subscription');
-const { APP_TIME_ZONE, getAppDateKey, getAppDateOnly, getAppDayStartUtc } = require('../utils/appDate');
+const { getAppDateKey, getAppDateOnly, getAppDayStartUtc } = require('../utils/appDate');
 const { getCurrentSubscriptionStart } = require('../utils/subscriptionCycle');
 const { getRemainingAmount } = require('../utils/manualRemaining');
 const { decrypt } = require('../utils/encryption');
@@ -29,11 +29,10 @@ const getCurrentPlayerSummaries = async () => {
     };
   });
   // Return one count per player, rather than transferring and formatting every
-  // historical attendance row in Node. Preserve cycle overrides and unique days.
+  // historical attendance row in Node. Each matching document is one class, even on a shared date.
   const attendance = ranges.length ? await Attendance.aggregate([
     { $match: { status: 'present', $or: ranges } },
-    { $group: { _id: { player: '$playerId', day: { $dateToString: { date: '$date', format: '%Y-%m-%d', timezone: APP_TIME_ZONE } } } } },
-    { $group: { _id: '$_id.player', count: { $sum: 1 } } }
+    { $group: { _id: '$playerId', count: { $sum: 1 } } }
   ]) : [];
   const counts = new Map(attendance.map((row) => [String(row._id), row.count]));
   const today = getAppDateOnly();

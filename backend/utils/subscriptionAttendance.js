@@ -17,7 +17,7 @@ const synchronizeSubscriptionAttendanceUsage = async (player, today = new Date()
     playerId: player._id,
     status: 'present'
   }).select('_id date').lean();
-  const countedDates = new Set();
+  const countedIds = new Set();
   let latestAttendanceDate = null;
 
   presentRecords.forEach((record) => {
@@ -29,21 +29,20 @@ const synchronizeSubscriptionAttendanceUsage = async (player, today = new Date()
       || explicitlyCountedIds.has(String(record._id));
     if (!isInCurrentCycle) return;
 
-    countedDates.add(recordDate.toISOString().split('T')[0]);
+    countedIds.add(String(record._id));
     if (!latestAttendanceDate || recordDate > latestAttendanceDate) {
       latestAttendanceDate = recordDate;
     }
   });
 
-  const attendancePresentCount = countedDates.size;
+  const attendancePresentCount = countedIds.size;
   if (!subscription || subscription.type !== 'sessions') {
     return { attendancePresentCount };
   }
 
   const totalSessions = Math.max(0, Number(subscription.totalSessions || 0));
-  subscription.usedSessions = totalSessions
-    ? Math.min(totalSessions, attendancePresentCount)
-    : attendancePresentCount;
+  // Only the remaining balance is bounded. Extra visits still count.
+  subscription.usedSessions = attendancePresentCount;
   subscription.remainingSessions = totalSessions
     ? Math.max(0, totalSessions - subscription.usedSessions)
     : Math.max(0, Number(subscription.remainingSessions || 0));

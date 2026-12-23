@@ -53,16 +53,19 @@ export const packageCounter = (player) => {
   return { total, used: Math.max(0, count) };
 };
 
+// A player can attend multiple classes in one day. Pending marks have no ID yet.
 export const countAttendanceForCycle = (records, player, cycleStart = attendanceCycleStart(player)) => {
   if (!Array.isArray(records)) return packageCounter(player).used;
-  const dates = new Set();
-  records.forEach((record) => {
-    if (record.playerId && id(record.playerId) !== id(player)) return;
-    if (record.status !== 'present' || !isAttendanceInCycle(record, player, cycleStart)) return;
-    const value = day(record.date);
-    if (Number.isFinite(value)) dates.add(value);
-  });
-  return dates.size;
+  const sessions = new Set();
+  for (const record of records) {
+    if (record.status !== 'present') continue;
+    if (player && record.playerId && id(record.playerId) !== id(player)) continue;
+    if (player && !isAttendanceInCycle(record, player, cycleStart)) continue;
+    const date = day(record.date);
+    if (!Number.isFinite(date)) continue;
+    sessions.add(id(record._id) || `pending:${date}:${id(record.groupId)}`);
+  }
+  return sessions.size;
 };
 
 // Historical group membership must not replace the current subscription used by counters.

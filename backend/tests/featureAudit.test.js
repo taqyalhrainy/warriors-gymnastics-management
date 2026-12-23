@@ -601,6 +601,59 @@ test('repeated simultaneous attendance marks save one class and one parent notif
   assert.equal(await Attendance.countDocuments({ playerId: player._id }), 0);
 });
 
+test('12 present sessions over 11 days stay 12 after an absence, refresh and repeated mark', async () => {
+  const today = dateKeyToUtc(getAppDateKey());
+  const startDate = new Date(today.getTime() - 11 * 86400000);
+  const player = await newPlayer({ packageClasses: 12, startDate, currentSubscriptionStartedAt: startDate });
+  const sub = await Subscription.create({ playerId: player._id, totalSessions: 12, type: 'sessions', startDate, endDate: '2027-12-31' });
+  player.subscriptionId = sub._id;
+  await player.save();
+  const sessions = Array.from({ length: 11 }, (_, index) => ({
+    playerId: player._id, groupId: group._id, status: 'present', markedBy: admin._id,
+    date: new Date(startDate.getTime() + index * 86400000)
+  }));
+  await Attendance.insertMany([...sessions, { ...sessions[0], groupId: new mongoose.Types.ObjectId() }]);
+  const body = { playerId: String(player._id), groupId: String(group._id), status: 'absent' };
+  for (let i = 0; i < 2; i++) {
+    const saved = await call('/attendance/today', { method: 'PUT', body });
+    assert.equal(saved.attendancePresentCount, 12);
+    const board = await call('/groups/attendance-board?compact=true');
+    assert.equal(board.players.find(row => row._id === body.playerId).attendancePresentCount, 12);
+  }
+  assert.equal((await Subscription.findById(sub._id)).usedSessions, 12);
+  const view = await call('/parents/me/attendance', { auth: parentToken });
+  assert.equal(view.children.find(row => row._id === body.playerId).attendancePresentCount, 12);
+});
+
+test('a thirteenth class survives a repeated mark and reload with a twelve-session subscription', async () => {
+  const today = dateKeyToUtc(getAppDateKey());
+  const startDate = new Date(today.getTime() - 12 * 86400000);
+  const player = await newPlayer({ packageClasses: 12, startDate, currentSubscriptionStartedAt: startDate });
+  const sub = await Subscription.create({ playerId: player._id, totalSessions: 12, usedSessions: 12,
+    remainingSessions: 0, status: 'expired', type: 'sessions', startDate, endDate: today });
+  player.subscriptionId = sub._id;
+  await player.save();
+  await Attendance.insertMany(Array.from({ length: 12 }, (_, i) => ({
+    playerId: player._id, groupId: group._id, status: 'present', markedBy: admin._id,
+    date: new Date(startDate.getTime() + i * 86400000)
+  })));
+  const body = { playerId: String(player._id), groupId: String(group._id), status: 'present' };
+  for (let i = 0; i < 2; i++) {
+    const result = await call('/attendance/today', { method: 'PUT', body });
+    assert.equal(result.attendancePresentCount, 13);
+    assert.equal(result.usedSessions, 13);
+    assert.equal(result.remainingSessions, 0);
+    const board = await call('/groups/attendance-board?compact=true');
+    const card = board.players.find(row => row._id === body.playerId);
+    assert.equal(card.attendancePresentCount, 13);
+    assert.equal(card.packageClasses, 12);
+    assert.equal(card.subscriptionId.usedSessions, 13);
+  }
+  const parentView = await call('/parents/me/attendance', { auth: parentToken });
+  assert.equal(parentView.children.find(row => row._id === body.playerId).attendancePresentCount, 13);
+  assert.equal((await Subscription.findById(sub._id)).status, 'expired');
+});
+
 test('attendance writes return the authoritative package count and parent attendance exposes payment state', async () => {
   const todayKey = getAppDateKey();
   const cycleStart = dateKeyToUtc(todayKey);
@@ -692,7 +745,7 @@ test('reports include unlinked subscriptions and count a manual balance only onc
   assert.equal(revenue.totalRemaining, 50);
 });
 
-test('dashboard counts current-cycle days with overrides and Amman boundaries without mixing historical classes', async () => {
+test('dashboard counts current-cycle classes with overrides and Amman boundaries without mixing historical classes', async () => {
   const today = getAppDateKey();
   const current = dateKeyToUtc(today);
   const oldDate = new Date(current.getTime() - 10 * 86400000);
@@ -719,8 +772,8 @@ test('dashboard counts current-cycle days with overrides and Amman boundaries wi
   await create('Deleted', { isDeleted: true, packageClasses: 1 });
   const dashboard = await call('/reports/dashboard');
   assert.equal(dashboard.activePlayers, 6);
-  assert.equal(dashboard.expiredSubscriptions, 3, 'included old lesson, same local day and all-history fallback expire');
-  assert.equal(dashboard.soonSubscriptions, 2, 'current cycle and exclusion override each count one day');
+  assert.equal(dashboard.expiredSubscriptions, 4, 'two same-day classes, included old lesson, local boundary and all-history fallback expire');
+  assert.equal(dashboard.soonSubscriptions, 1, 'only the exclusion override has one class left');
   assert.equal(dashboard.pendingAmounts, 0);
   const revenue = await call('/reports/revenue');
   assert.equal(revenue.totalRemaining, 0);
