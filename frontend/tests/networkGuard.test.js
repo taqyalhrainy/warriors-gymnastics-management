@@ -49,7 +49,13 @@ test('connection checks do not overlap and successful requests reset old failure
   assert.equal(window.__warriorsNetworkBlocked, false);
   status('offline'); status('offline'); status('offline');
   assert.equal(window.__warriorsNetworkBlocked, true);
-  status('online');
+  assert.equal(timers.size, 1);
+  const [timer, recover] = [...timers.entries()][0];
+  timers.delete(timer);
+  const recovery = recover();
+  assert.equal(fetches, 2);
+  finishPing({ ok: true });
+  await recovery;
   assert.equal(window.__warriorsNetworkBlocked, false);
   cleanup();
   assert.equal(timers.size, 0);

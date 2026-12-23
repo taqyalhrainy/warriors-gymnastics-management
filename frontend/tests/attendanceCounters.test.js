@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { previewPackageMove, attendanceCycleStart, authoritativeField, countAttendanceForCycle, packageCounter, mergeCurrentAttendanceState, isAttendanceSubscriptionExpired, isParentSubscriptionRed, getLatestSubscriptionCycleIndex } from '../src/utils/attendanceRecords.js';
+import { isOutsideCustomSchedule, countAfterMark, previewPackageMove, attendanceCycleStart, authoritativeField, countAttendanceForCycle, packageCounter, mergeCurrentAttendanceState, isAttendanceSubscriptionExpired, isParentSubscriptionRed, getLatestSubscriptionCycleIndex } from '../src/utils/attendanceRecords.js';
 
 const player = { _id: 'a', status: 'active', startDate: '2026-08-01', currentSubscriptionStartedAt: '2026-09-20',
   endDate: '2026-10-20', packageClasses: 8,
@@ -113,4 +113,30 @@ test('12 classes over 11 days count as 12 on the card and in the package, includ
   const moved = previewPackageMove(child, extra, '2026-10-01', child.startDate);
   verify(moved, 11);
   verify(previewPackageMove(moved, extra, child.startDate, child.startDate), 12);
+});
+
+test('custom days flag Monday only when outside the schedule for that cycle', () => {
+  const cycle = { subscriptionScheduleMode: 'custom', subscriptionCustomDays: [6, 3, 4] };
+  assert.equal(isOutsideCustomSchedule(cycle, '2026-12-21T00:00:00Z'), true);
+  for (const date of ['2026-12-19', '2026-12-23', '2026-12-24']) {
+    assert.equal(isOutsideCustomSchedule(cycle, date), false);
+  }
+  assert.equal(isOutsideCustomSchedule({ ...cycle, subscriptionScheduleMode: 'auto' }, '2026-12-21'), false);
+  assert.equal(isOutsideCustomSchedule({ ...cycle, subscriptionCustomDays: [1] }, '2026-12-21'), false);
+});
+
+test('card updates immediately, handles corrections and honours saved totals', () => {
+  const card = { ...player, attendancePresentCount: 7 };
+  const present = records.at(-1);
+  const absent = { ...present, status: 'absent' };
+  const marked = { ...card, todayAttendance: present, attendancePresentCount: 8 };
+  assert.equal(countAfterMark(card, present), 8);
+  assert.equal(countAfterMark(marked, present), 8);
+  assert.equal(countAfterMark(marked, absent), 7);
+  assert.equal(countAfterMark(marked, null), 7);
+  assert.equal(countAfterMark({ ...card, todayAttendance: absent }, present), 8);
+  assert.equal(countAfterMark({ ...card, attendancePresentCount: 8 }, present), 9);
+  assert.equal(countAfterMark(marked, present, { attendancePresentCount: 0 }), 0);
+  assert.equal(countAfterMark(card, records[0]), 7);
+  assert.equal(countAfterMark({ ...card, currentSubscriptionExcludedAttendanceIds: [present._id] }, present), 7);
 });

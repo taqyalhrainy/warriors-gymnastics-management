@@ -11,6 +11,22 @@ export const authoritativeField = (incoming, fallback, key, defaultValue) => {
   return defaultValue;
 };
 
+export const isOutsideCustomSchedule = (cycle, date) => {
+  if (cycle?.subscriptionScheduleMode !== 'custom' || !Array.isArray(cycle.subscriptionCustomDays) || !date) return false;
+  const days = cycle.subscriptionCustomDays.map(Number).filter(day => Number.isInteger(day) && day >= 0 && day <= 6);
+  // Attendance dates are calendar days stored at UTC midnight.
+  const weekday = new Date(date).getUTCDay();
+  return days.length > 0 && Number.isFinite(weekday) && !days.includes(weekday);
+};
+
+export const countAfterMark = (player, next, usage) => {
+  if (Number.isFinite(usage?.attendancePresentCount)) return Math.max(0, usage.attendancePresentCount);
+  const previous = player?.todayAttendance;
+  const start = attendanceCycleStart(player);
+  const counts = row => Number(row?.status === 'present' && isAttendanceInCycle(row, player, start));
+  return Math.max(0, packageCounter(player).used + counts(next) - counts(previous));
+};
+
 // Mirror the server's assignment and current-package counters until the save returns.
 export const previewPackageMove = (player, record, cycle, currentCycle) => {
   const attendanceId = id(record);

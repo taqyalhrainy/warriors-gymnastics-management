@@ -39,7 +39,12 @@ const NetworkGuard = () => {
     const registerFailure = (nextMessage, options = {}) => {
       failureCountRef.current += 1;
       if (options.force || failureCountRef.current >= FAILURE_THRESHOLD) {
+        const newlyBlocked = !isBlockedRef.current;
         blockConnection(nextMessage);
+        if (newlyBlocked && !pingInFlight && navigator.onLine) {
+          clearTimeout(timeoutId);
+          timeoutId = setTimeout(runPing, 2000);
+        }
       }
     };
 

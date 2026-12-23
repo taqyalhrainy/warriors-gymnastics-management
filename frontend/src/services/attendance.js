@@ -43,7 +43,7 @@ export const fetchTodayAttendance = async (params, options = {}) => {
   const cacheKey = `attendance:today:${params?.date || 'current'}`;
   if (!params || !Object.keys(params).length || params.date) {
     return fetchCached(cacheKey, async () => {
-      const response = await api.get('/attendance/today', { params });
+      const response = await api.get('/attendance/today', { params, __maxRetries: 1 });
       return response.data;
     }, options);
   }

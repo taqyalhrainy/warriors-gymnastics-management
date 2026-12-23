@@ -8959,3 +8959,17 @@ html:has(.alongside-message), body:has(.alongside-message) { overflow: hidden; }
   opacity: .93;
 }
 body:has(.session-drag-preview) .student-history-row[data-session="held"] { opacity: .32; }
+
+.attendance-history-date { display: inline-flex; align-items: center; gap: 9px; }
+.attendance-history-date .off-schedule-dot {
+  flex: 0 0 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ef1828;
+  box-shadow: 0 0 0 3px #ef18282b, 0 0 9px #ef182899;
+  animation: off-schedule-pulse 1.35s ease-in-out infinite;
+}
+@keyframes off-schedule-pulse { 50% { opacity: .28; transform: scale(.8); } }
+@media (prefers-reduced-motion: reduce) {
+  .attendance-history-date .off-schedule-dot { animation: none; }
+}

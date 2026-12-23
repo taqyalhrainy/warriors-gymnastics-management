@@ -16,7 +16,7 @@ import { useLanguage } from '../context/LanguageContext.jsx';
 import { normalizeDigits, parseLocalizedNumber } from '../utils/numberInput.js';
 import { compressProfileImage } from '../utils/imageUpload.js';
 import { getCacheVersion } from '../services/cache.js';
-import { previewPackageMove, attachAttendanceRecords, isAttendanceInCycle, getUnassignedAttendance, attendanceCycleStart, authoritativeField, packageCounter, countAttendanceForCycle, mergeCurrentAttendanceState, isAttendanceSubscriptionExpired } from '../utils/attendanceRecords.js';
+import { countAfterMark, isOutsideCustomSchedule, previewPackageMove, attachAttendanceRecords, isAttendanceInCycle, getUnassignedAttendance, attendanceCycleStart, authoritativeField, packageCounter, countAttendanceForCycle, mergeCurrentAttendanceState, isAttendanceSubscriptionExpired } from '../utils/attendanceRecords.js';
 import { formatPlayerNoteTimestamp } from '../utils/playerNoteTimestamp.js';
 import { parseManualAttendanceDue } from '../utils/attendanceDue.js';
 
@@ -730,6 +730,14 @@ const AttendancePage = () => {
     return nextGroups;
   };
 
+  const retryBoard = useRef(0);
+  const flagBoardFailure = (error, message) => {
+    const status = error.response?.status;
+    const transient = !status || [408, 429, 500, 502, 503, 504].includes(status);
+    retryBoard.current = transient ? Math.min(5, retryBoard.current + 1) : 0;
+    setBoardLoadError(transient ? message + ' Reconnecting automatically…' : message);
+  };
+
   const loadAttendanceBoard = async (options = {}) => {
     let force = Boolean(options.force);
     const silent = Boolean(options.silent);
@@ -806,6 +814,7 @@ const AttendancePage = () => {
         return groupColumnsRef.current;
       }
 
+      retryBoard.current = 0;
       attendanceBoardCache = groupsWithTodayAttendance;
       attendanceBoardCacheTimestamp = Date.now();
       attendanceBoardCacheDate = date;
@@ -818,7 +827,7 @@ const AttendancePage = () => {
     } catch (err) {
       if (requestId === attendanceLoadRequestIdRef.current) {
         setMessage(err.response?.data?.message || 'Unable to load attendance board');
-        setBoardLoadError('Unable to load attendance board');
+        flagBoardFailure(err, 'Unable to load attendance board.');
       }
       return groupColumnsRef.current;
     } finally {
@@ -835,8 +844,32 @@ const AttendancePage = () => {
   }, []);
 
   useEffect(() => {
+    if (!boardLoadError || !retryBoard.current || marksLoading || isAttendanceDateOutOfRange) return;
+    let timer;
+    let started = false;
+    const recover = () => {
+      if (started) return;
+      clearTimeout(timer);
+      if (document.hidden || !navigator.onLine || pendingAttendanceKeysRef.current.size) {
+        timer = setTimeout(recover, 4000);
+        return;
+      }
+      started = true;
+      loadAttendanceBoard({ date: selectedAttendanceDate, force: true, silent: true });
+    };
+    timer = setTimeout(recover, Math.min(30000, 2000 * 2 ** (retryBoard.current - 1)));
+    window.addEventListener('online', recover);
+    document.addEventListener('visibilitychange', recover);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', recover);
+      document.removeEventListener('visibilitychange', recover);
+    };
+  }, [boardLoadError, marksLoading, selectedAttendanceDate, isAttendanceDateOutOfRange]);
+
+  useEffect(() => {
     const refreshOnReturn = () => {
-      if (document.hidden || isAttendanceDateOutOfRange || selectedPlayerRef.current
+      if (document.hidden || boardLoadError || isAttendanceDateOutOfRange || selectedPlayerRef.current
         || pendingAttendanceKeysRef.current.size || pendingSelectedPlayerMutationRef.current
         || pendingAttendanceHistoryIdRef.current || loadedAttendanceDateRef.current !== selectedAttendanceDate
         || isRefreshing || marksLoading) return;
@@ -844,7 +877,7 @@ const AttendancePage = () => {
     };
     window.addEventListener('focus', refreshOnReturn);
     return () => window.removeEventListener('focus', refreshOnReturn);
-  }, [selectedAttendanceDate, isAttendanceDateOutOfRange, isRefreshing, marksLoading]);
+  }, [selectedAttendanceDate, isAttendanceDateOutOfRange, isRefreshing, marksLoading, boardLoadError]);
 
   useEffect(() => {
     groupColumnsRef.current = groupColumns;
@@ -1176,11 +1209,7 @@ const AttendancePage = () => {
           .map((player) => ({ player, groupId: getEntityId(group._id) })));
       const targetPlayerRecord = currentPlayerRecords
         .find((item) => item.groupId === getEntityId(targetGroupId))?.player || null;
-      const basePresentCount = Number((targetPlayerRecord || currentPlayerRecords[0]?.player)?.attendancePresentCount || 0);
-      const authoritativePresentCount = Number(attendanceUsage?.attendancePresentCount);
-      const nextPresentCount = Number.isFinite(authoritativePresentCount)
-        ? Math.max(0, authoritativePresentCount)
-        : basePresentCount;
+      const nextPresentCount = countAfterMark(targetPlayerRecord || currentPlayerRecords[0]?.player, attendance, attendanceUsage);
 
       const nextGroups = currentGroups.map((group) => {
         let changed = false;
@@ -1251,7 +1280,7 @@ const AttendancePage = () => {
     setPendingAttendanceKeys([...nextKeys]);
   };
 
-  const getAttendanceActionKey = (playerId, groupId) => `${getEntityId(playerId)}:${getEntityId(groupId)}:${selectedAttendanceDate}`;
+  const getAttendanceActionKey = playerId => getEntityId(playerId);
 
   const isAttendanceActionPending = (playerId, groupId) => pendingAttendanceKeys.includes(getAttendanceActionKey(playerId, groupId));
 
@@ -1505,7 +1534,7 @@ const AttendancePage = () => {
     playerAttendanceRefreshRequestIdRef.current.set(playerKey, requestId);
     try {
       const attendanceRecords = applyLocalPlayerAttendanceOverrides(
-        await fetchAttendanceByPlayer(playerId),
+        await fetchAttendanceByPlayer(playerId, { force: true }),
         playerId
       );
       if (playerAttendanceRefreshRequestIdRef.current.get(playerKey) !== requestId) {
@@ -1522,7 +1551,7 @@ const AttendancePage = () => {
         setSelectedPlayerAttendanceHistory(getRecentAttendanceRecords(attendanceRecords));
       }
     } catch (error) {
-      console.error(error);
+      flagBoardFailure(error, 'Unable to verify attendance count.');
     } finally {
       if (playerAttendanceRefreshRequestIdRef.current.get(playerKey) === requestId) {
         playerAttendanceRefreshRequestIdRef.current.delete(playerKey);
@@ -1587,12 +1616,14 @@ const AttendancePage = () => {
           todayAttendance: savedAttendance
         } : currentPlayer);
       }
-      await refreshPlayerAttendanceCount(player._id, groupId);
+      if (!Number.isFinite(savedAttendance.attendancePresentCount)) {
+        await refreshPlayerAttendanceCount(player._id, groupId);
+      }
       setMessage('Attendance recorded');
     } catch (err) {
       if (latestAttendanceActionRef.current.get(playerDateKey) === actionSequence) {
         localAttendanceOverridesRef.current.delete(overrideKey);
-        setPlayerAttendanceInBoard(player._id, groupId, previousAttendance);
+        setPlayerAttendanceInBoard(player._id, groupId, previousAttendance, previousPlayerRecord);
 
         if (selectedPlayer?._id === player._id) {
           setSelectedPlayer((currentPlayer) => currentPlayer ? {
@@ -1602,6 +1633,9 @@ const AttendancePage = () => {
         }
       }
 
+      if (!err.response || err.response.status >= 500 || err.response.status === 408) {
+        flagBoardFailure(err, 'Save not confirmed. Check attendance after reload.');
+      }
       setMessage(err.response?.data?.message || 'Unable to record attendance');
     } finally {
       if (latestAttendanceActionRef.current.get(playerDateKey) === actionSequence) {
@@ -1648,12 +1682,14 @@ const AttendancePage = () => {
         return;
       }
       setPlayerAttendanceInBoard(player._id, groupId, null, cancellation);
-      await refreshPlayerAttendanceCount(player._id, attendanceGroupId);
+      if (!Number.isFinite(cancellation.attendancePresentCount)) {
+        await refreshPlayerAttendanceCount(player._id, attendanceGroupId);
+      }
       setMessage('Attendance cancelled');
     } catch (err) {
       if (latestAttendanceActionRef.current.get(playerDateKey) === actionSequence) {
         localAttendanceOverridesRef.current.delete(overrideKey);
-        setPlayerAttendanceInBoard(player._id, groupId, previousAttendance);
+        setPlayerAttendanceInBoard(player._id, groupId, previousAttendance, previousPlayerRecord);
 
         if (selectedPlayer?._id === player._id) {
           setSelectedPlayer((currentPlayer) => currentPlayer ? {
@@ -1663,6 +1699,9 @@ const AttendancePage = () => {
         }
       }
 
+      if (!err.response || err.response.status >= 500 || err.response.status === 408) {
+        flagBoardFailure(err, 'Save not confirmed. Check attendance after reload.');
+      }
       setMessage(err.response?.data?.message || 'Unable to cancel attendance');
     } finally {
       if (latestAttendanceActionRef.current.get(playerDateKey) === actionSequence) {
@@ -2218,6 +2257,8 @@ const AttendancePage = () => {
     try {
       const optimisticCycle = {
         key: subscriptionForm.startDate,
+        subscriptionScheduleMode: subscriptionForm.scheduleMode,
+        subscriptionCustomDays: subscriptionForm.customDays,
         changedAt: new Date().toISOString(),
         startDate: subscriptionForm.startDate,
         endDate: subscriptionForm.endDate,
@@ -3137,6 +3178,8 @@ const AttendancePage = () => {
         key,
         changedAt,
         startDate: getSubscriptionStartValue(snapshot, allowInitialFallback),
+        subscriptionScheduleMode: snapshot.subscriptionScheduleMode,
+        subscriptionCustomDays: snapshot.subscriptionCustomDays,
         endDate: snapshot.endDate,
         packageName: snapshot.packageName || '',
         packageClasses: Number(snapshot.packageClasses || 0),
@@ -3153,7 +3196,7 @@ const AttendancePage = () => {
     sortedEntries.forEach((entry) => {
       if (entry.action === 'create') return;
       const changedFields = entry.changedFields || [];
-      const subscriptionFields = ['currentSubscriptionStartedAt', 'startDate', 'endDate', 'packageName', 'packageClasses', 'packageHours', 'payment'];
+      const subscriptionFields = ['currentSubscriptionStartedAt', 'startDate', 'endDate', 'packageName', 'packageClasses', 'packageHours', 'payment', 'subscriptionScheduleMode', 'subscriptionCustomDays'];
       const isSubscriptionSnapshot = entry.after?.startDate
         && changedFields.some((field) => subscriptionFields.includes(field));
       if (isSubscriptionSnapshot) {
@@ -3356,6 +3399,7 @@ const AttendancePage = () => {
             <span>{selectedAttendanceDateLabel}</span>
             <button
               type="button"
+              disabled={pendingAttendanceKeys.length > 0}
               aria-label="Choose attendance date"
               onClick={() => {
                 const input = attendanceDateInputRef.current;
@@ -3369,6 +3413,7 @@ const AttendancePage = () => {
             />
             <input
               ref={attendanceDateInputRef}
+              disabled={pendingAttendanceKeys.length > 0}
               type="date"
               min={attendanceRangeStartValue}
               max={todayDateValue}
@@ -3385,7 +3430,7 @@ const AttendancePage = () => {
             type="button"
             className="btn-secondary"
             onClick={() => loadAttendanceBoard({ force: true, date: selectedAttendanceDate })}
-            disabled={isAttendanceBoardTransitioning || isRefreshing}
+            disabled={isAttendanceBoardTransitioning || isRefreshing || pendingAttendanceKeys.length > 0}
           >
             {isRefreshing ? 'Refreshing...' : t('refresh')}
           </button>
@@ -3446,7 +3491,7 @@ const AttendancePage = () => {
                     return (
                       <article className={`attendance-player-card${isFrozen ? ' is-frozen' : ''}${isExpired ? ' is-expired' : ''}${player.attendanceAlertEnabled ? ' is-attention-alert' : ''}`} key={player._id}>
                         {player.attendanceAlertEnabled && <span className="attendance-review-pulse" aria-hidden="true" />}
-                        <button type="button" className="attendance-player-main" onClick={() => handleSelectPlayer(player)}>
+                        <button type="button" className="attendance-player-main" disabled={isAttendanceActionPending(player._id, group._id)} onClick={() => handleSelectPlayer(player)}>
                           <strong>{player.fullName}</strong>
                           <span>{player.parentId?.name || player.parentName || t('noParent')}</span>
                           <em className="attendance-package-counter">
@@ -3884,10 +3929,15 @@ const AttendancePage = () => {
                                 <div className="subscription-history-records">
                                   {records.length ? records.map((record) => {
                                     const isCurrentRecord = isCurrentSubscriptionAttendanceRecord(record);
+                                    const outsideSchedule = isOutsideCustomSchedule(isCurrentCycle ? selectedPlayer : cycle, record.date);
+                                    const scheduleHint = language === 'ar' ? 'خارج أيام الاشتراك المحددة' : 'Outside the scheduled subscription days';
                                     return (
                                       <div {...packageMove.row(record, cycle.key, Boolean(!record._id || pendingAttendanceHistoryId || pendingSelectedPlayerMutation || editingAttendanceHistoryId || loadStates.selectedPlayer?.loading))}
                                         className={`student-history-row${isCurrentCycle && isCurrentRecord && !isPlayerSubscriptionExpired(selectedPlayer) ? ' is-current-subscription' : ''} attendance-history-${record.status}`} key={record._id}>
-                                        <span>{new Date(record.date).toLocaleDateString()}</span>
+                                        <span className="attendance-history-date">
+                                          {new Date(record.date).toLocaleDateString(undefined, { timeZone: 'UTC' })}
+                                          {outsideSchedule && <span className="off-schedule-dot" role="img" aria-label={scheduleHint} title={scheduleHint} />}
+                                        </span>
                                         <strong>{record.status}</strong>
                                         <span>{record.checkInTime ? new Date(record.checkInTime).toLocaleTimeString() : '-'}</span>
                                         <div className="student-history-actions">
