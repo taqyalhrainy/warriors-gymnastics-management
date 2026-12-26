@@ -2,6 +2,13 @@
 .chat-page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .chat-page-heading > div > span { color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .18em; }
 .chat-page-heading h1 { margin: 6px 0 0; }
+.chat-page-heading:has(.chat-attendance-back) { flex-wrap: wrap; gap: 10px; }
+.chat-page-heading .chat-attendance-back { display: inline-flex; align-items: center; gap: 8px; width: auto; }
+.chat-attendance-back + div { margin-inline-end: auto; }
+@media (max-width: 580px) {
+  .chat-attendance-back + div { display: none; }
+  .chat-page-heading:has(.chat-attendance-back) .btn-secondary { width: auto; padding: 10px; font-size: 13px; }
+}
 .chat-page-back { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 50%; font-size: 28px; text-decoration: none; color: var(--text); }
 .parent-chat-page .chat-page-heading { justify-content: flex-start; }
 .warriors-chat { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: min(780px, calc(100dvh - 175px)); min-height: 480px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 22px; overflow: hidden; box-shadow: 0 18px 60px rgba(28, 23, 48, .07); }

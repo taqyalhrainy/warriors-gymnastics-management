@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import usePackageMove from '../hooks/usePackageMove.js';
-import { Link } from 'react-router-dom';
+import { Link, useOutlet } from 'react-router-dom';
 import Sidebar from '../components/Sidebar.jsx';
 import DataStatus from '../components/DataStatus.jsx';
 import { useSectionLoader } from '../hooks/useSectionLoader.js';
@@ -417,6 +417,21 @@ const AttendancePage = () => {
   const [isCoarsePointerDevice, setIsCoarsePointerDevice] = useState(false);
   const [pendingAttendanceKeys, setPendingAttendanceKeys] = useState([]);
   const attendanceBoardRef = useRef(null);
+  const chat = useOutlet();
+  const inChat = Boolean(chat);
+  const chatLinkRef = useRef(null);
+  const pagePosition = useRef(null);
+
+  // Keep the board and player dialog mounted so each scroll container keeps its place.
+  useLayoutEffect(() => {
+    if (inChat) {
+      window.scrollTo(0, 0);
+    } else if (pagePosition.current) {
+      window.scrollTo(pagePosition.current.x, pagePosition.current.y);
+      chatLinkRef.current?.focus({ preventScroll: true });
+      pagePosition.current = null;
+    }
+  }, [inChat]);
   const attendanceLoadRequestIdRef = useRef(0);
   const attendanceBoardRevisionRef = useRef(0);
   const groupColumnsRef = useRef([]);
@@ -3328,7 +3343,7 @@ const AttendancePage = () => {
   return (
     <div className="dashboard-layout">
       <Sidebar />
-      <main className="page-content">
+      <main className="page-content" hidden={inChat}>
         <div className="page-header">
           <div>
             <h1>{t('attendance')}</h1>
@@ -3800,7 +3815,10 @@ const AttendancePage = () => {
                       {(selectedPlayer.parentId?.userId?._id || selectedPlayer.parentId?.userId) && (
                         <Link
                           className="notification-chat-button player-direct-chat-button"
-                          to={`/chat?parent=${encodeURIComponent(selectedPlayer.parentId.userId?._id || selectedPlayer.parentId.userId)}`}
+                          ref={chatLinkRef}
+                          state={{ fromAttendance: true }}
+                          onClick={() => { pagePosition.current = { x: window.scrollX, y: window.scrollY }; }}
+                          to={`/attendance/chat?parent=${encodeURIComponent(selectedPlayer.parentId.userId?._id || selectedPlayer.parentId.userId)}`}
                         >
                           <span aria-hidden="true">{String.fromCodePoint(0x1F4AC)}</span>
                           <strong>Chat</strong>
@@ -4305,6 +4323,7 @@ const AttendancePage = () => {
           </div>
         )}
       </main>
+      {inChat && <Suspense fallback={<div className="route-loading">Loading…</div>}>{chat}</Suspense>}
     </div>
   );
 };

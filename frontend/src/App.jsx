@@ -139,7 +139,9 @@ function App() {
               <Route path="/players/:id/edit" element={<PlayerFormPage />} />
               <Route path="/players/:id" element={<PlayerProfilePage />} />
               <Route path="/groups" element={<GroupsPage />} />
-              <Route path="/attendance" element={<AttendancePage />} />
+              <Route path="/attendance" element={<AttendancePage />}>
+                <Route path="chat" element={<ClubChatPage fromAttendance />} />
+              </Route>
               <Route path="/coaches" element={<CoachesPage />} />
               <Route path="/coaches/:id" element={<CoachProfilePage />} />
               <Route path="/payments" element={<PaymentsPage />} />

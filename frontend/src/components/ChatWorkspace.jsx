@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useLanguage } from '../context/LanguageContext.jsx';
 import { fetchChatConversations, getCachedChatConversations, mergeChatConversations, fetchChatMessages, getCachedChatMessages, markChatRead, sendChatMessage, deleteChatMessage, mergeChatMessages, applyChatDeletions } from '../services/chat.js';
@@ -225,7 +225,7 @@ function ChatThread({ parentId, actorId, name, parentMode, language, c, onBack, 
   );
 }
 
-export default function ChatWorkspace({ contacts = [], contactsLoading = false, contactsError = '', onRequestContacts }) {
+export default function ChatWorkspace({ replaceConversation = false, contacts = [], contactsLoading = false, contactsError = '', onRequestContacts }) {
   const { user } = useAuth();
   const { language } = useLanguage();
   const c = copy[language] || copy.en;
@@ -247,7 +247,11 @@ export default function ChatWorkspace({ contacts = [], contactsLoading = false, 
   const inboxRequestRef = useRef(0);
   const expandedRef = useRef(false);
   const loadingMoreRef = useRef(false);
-  const select = useCallback((id) => { setParams(id ? { parent: id } : {}); setNewChat(false); }, [setParams]);
+  const { state } = useLocation();
+  const select = useCallback((id) => {
+    setParams(id ? { parent: id } : {}, replaceConversation ? { replace: true, state } : undefined);
+    setNewChat(false);
+  }, [setParams, replaceConversation, state]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setInboxSearch(search.trim()), 250);
