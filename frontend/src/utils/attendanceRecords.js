@@ -109,6 +109,8 @@ export const isAttendanceSubscriptionExpired = (player, now = new Date()) => {
 export const isMakeupWeek = (player, now = new Date()) => {
   const end = player?.endDate || player?.subscriptionId?.endDate;
   if (!end || player.status === 'frozen' || player.subscriptionNeedsAttention) return false;
+  const { total, used } = packageCounter(player);
+  if (total > 0 && used >= total) return false;
   const lastDay = new Date(day(end));
   lastDay.setDate(lastDay.getDate() + 7);
   const today = day(now);

@@ -2,6 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isMakeupWeek, isOutsideCustomSchedule, countAfterMark, previewPackageMove, attendanceCycleStart, authoritativeField, countAttendanceForCycle, packageCounter, mergeCurrentAttendanceState, isAttendanceSubscriptionExpired, isParentSubscriptionRed, getLatestSubscriptionCycleIndex } from '../src/utils/attendanceRecords.js';
 
+test('Makeup Week disappears on the last visit and returns on correction within the window', () => {
+  const now = new Date(2026, 11, 21);
+  const card = { endDate: new Date(2026, 11, 20), packageClasses: 8, attendancePresentCount: 7 };
+  assert.equal(isMakeupWeek(card, now), true);
+  const mark = { status: 'present', date: now };
+  const full = { ...card, todayAttendance: mark, attendancePresentCount: countAfterMark(card, mark) };
+  assert.equal(full.attendancePresentCount, 8);
+  assert.equal(isMakeupWeek(full, card.endDate), false);
+  assert.equal(isMakeupWeek(full, now), false);
+  assert.equal(isAttendanceSubscriptionExpired(full, now), true);
+  assert.equal(isMakeupWeek({ ...full, attendancePresentCount: 9 }, now), false);
+  assert.equal(isMakeupWeek({ ...full, attendancePresentCount: countAfterMark(full, null) }, now), true);
+  assert.equal(isMakeupWeek({ subscriptionId: { endDate: card.endDate, totalSessions: 12, usedSessions: 12 } }, now), false);
+});
+
 test('Makeup Week includes End Date and the next seven days without extending membership', () => {
   const card = { endDate: new Date(2026, 11, 30), packageClasses: 8, attendancePresentCount: 7 };
   assert.equal(isMakeupWeek(card, card.endDate), true);
