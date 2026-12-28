@@ -105,14 +105,14 @@ export const isAttendanceSubscriptionExpired = (player, now = new Date()) => {
   return total > 0 && used >= total;
 };
 
-// The seven calendar days following End Date, even across clock changes.
+// End Date itself and the following seven calendar days.
 export const isMakeupWeek = (player, now = new Date()) => {
   const end = player?.endDate || player?.subscriptionId?.endDate;
   if (!end || player.status === 'frozen' || player.subscriptionNeedsAttention) return false;
   const lastDay = new Date(day(end));
   lastDay.setDate(lastDay.getDate() + 7);
   const today = day(now);
-  return today > day(end) && today <= lastDay.getTime();
+  return today >= day(end) && today <= lastDay.getTime();
 };
 
 export const isParentSubscriptionRed = (player, cycle = {}, now = new Date()) => {

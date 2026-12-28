@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isMakeupWeek, isOutsideCustomSchedule, countAfterMark, previewPackageMove, attendanceCycleStart, authoritativeField, countAttendanceForCycle, packageCounter, mergeCurrentAttendanceState, isAttendanceSubscriptionExpired, isParentSubscriptionRed, getLatestSubscriptionCycleIndex } from '../src/utils/attendanceRecords.js';
 
-test('Makeup Week covers only days 1–7 after expiry and never extends membership', () => {
+test('Makeup Week includes End Date and the next seven days without extending membership', () => {
   const card = { endDate: new Date(2026, 11, 30), packageClasses: 8, attendancePresentCount: 7 };
+  assert.equal(isMakeupWeek(card, card.endDate), true);
+  assert.equal(isMakeupWeek(card, new Date(2027, 0, 7)), false);
   for (let offset = 0; offset <= 8; offset++) {
     const now = new Date(2026, 11, 30 + offset, 23, 59);
     assert.equal(isAttendanceSubscriptionExpired(card, now), true);
-    assert.equal(isMakeupWeek(card, now), offset >= 1 && offset <= 7);
+    assert.equal(isMakeupWeek(card, now), offset <= 7);
   }
   const first = new Date(2026, 11, 31);
   assert.equal(isMakeupWeek({ subscriptionId: { endDate: card.endDate } }, first), true);
