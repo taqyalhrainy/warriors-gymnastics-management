@@ -11,7 +11,7 @@ const setup = (network, initial = {}) => {
   const cache = { match: async (key) => stored.get(key)?.clone(), put: async (key, response) => stored.set(key, response.clone()) };
   vm.runInNewContext(source, {
     self: { location: { origin: 'https://gym.example' }, addEventListener: (name, handler) => { handlers[name] = handler; } },
-    URL, Response, fetch: network, caches: { open: async () => cache }
+    URL, Response, setTimeout, clearTimeout, fetch: network, caches: { open: async () => cache }
   });
   return { stored, navigate(path, mode = 'navigate') {
     let response, background;
@@ -56,7 +56,20 @@ test('APK downloads and QR redirects bypass the app shell and cache entirely', (
   }
 });
 
-test('saved admin interface opens immediately while the server is still waking', async () => {
+test('admin installs and WebView launchers get the new build on the first navigation', async () => {
+  for (const path of ['/admin/login?source=admin-pwa', '/attendance', '/chat', '/', '/login']) {
+    let mode;
+    const app = setup(async (_, options) => { mode = options.cache; return shell('Latest'); }, {
+      '/admin/login?source=admin-pwa': shell('Old'), '/parent/login?source=parent-pwa': shell('Old')
+    });
+    const result = app.navigate(path);
+    assert.match(await (await result.response).text(), /Latest/);
+    assert.equal(mode, 'no-store');
+    await result.background;
+  }
+});
+
+test('saved admin interface opens after a bounded wait while the server is still waking', async () => {
   let resolve;
   const app = setup(() => new Promise((done) => { resolve = done; }), {
     '/admin/login?source=admin-pwa': shell('Admin'), '/parent/login?source=parent-pwa': shell('Parent')

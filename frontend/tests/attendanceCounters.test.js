@@ -1,6 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isOutsideCustomSchedule, countAfterMark, previewPackageMove, attendanceCycleStart, authoritativeField, countAttendanceForCycle, packageCounter, mergeCurrentAttendanceState, isAttendanceSubscriptionExpired, isParentSubscriptionRed, getLatestSubscriptionCycleIndex } from '../src/utils/attendanceRecords.js';
+import { isMakeupWeek, isOutsideCustomSchedule, countAfterMark, previewPackageMove, attendanceCycleStart, authoritativeField, countAttendanceForCycle, packageCounter, mergeCurrentAttendanceState, isAttendanceSubscriptionExpired, isParentSubscriptionRed, getLatestSubscriptionCycleIndex } from '../src/utils/attendanceRecords.js';
+
+test('Makeup Week covers only days 1–7 after expiry and never extends membership', () => {
+  const card = { endDate: new Date(2026, 11, 30), packageClasses: 8, attendancePresentCount: 7 };
+  for (let offset = 0; offset <= 8; offset++) {
+    const now = new Date(2026, 11, 30 + offset, 23, 59);
+    assert.equal(isAttendanceSubscriptionExpired(card, now), true);
+    assert.equal(isMakeupWeek(card, now), offset >= 1 && offset <= 7);
+  }
+  const first = new Date(2026, 11, 31);
+  assert.equal(isMakeupWeek({ subscriptionId: { endDate: card.endDate } }, first), true);
+  assert.equal(isMakeupWeek({ ...card, status: 'frozen' }, first), false);
+  assert.equal(isMakeupWeek({ ...card, subscriptionNeedsAttention: true }, first), false);
+  assert.equal(isMakeupWeek({ status: 'expired' }, first), false);
+  assert.equal(isMakeupWeek({ ...card, attendancePresentCount: 8 }, new Date(2026, 11, 29)), false);
+});
 
 const player = { _id: 'a', status: 'active', startDate: '2026-08-01', currentSubscriptionStartedAt: '2026-09-20',
   endDate: '2026-10-20', packageClasses: 8,

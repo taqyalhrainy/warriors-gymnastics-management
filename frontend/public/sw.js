@@ -58,9 +58,32 @@ self.addEventListener('fetch', (event) => {
 
   if (event.request.mode === 'navigate') {
     const adminPaths = /^\/(admin(?:\/|$)|admin-login$|players|groups|attendance|coaches|payments|notifications|parents|reports|history|settings|security|audit-logs|owner-summary|media-gallery)/;
-    const shellUrl = adminPaths.test(requestUrl.pathname)
+    const admin = adminPaths.test(requestUrl.pathname) || requestUrl.pathname === '/chat';
+    const shellUrl = admin
       ? '/admin/login?source=admin-pwa' : '/parent/login?source=parent-pwa';
     const cacheReady = caches.open(CACHE_NAME);
+    // Admin installs and WebView launchers can keep yesterday's HTML indefinitely.
+    // Prefer fresh HTML on navigation, without reloading an active attendance form.
+    if (admin || requestUrl.pathname === '/' || requestUrl.pathname === '/login') {
+      const fresh = fetch(event.request, { cache: 'no-store' })
+        .then(async response => await isAppShell(response) ? response : null)
+        .catch(() => null);
+      event.waitUntil(fresh.then(response => {
+        if (!response) return;
+        const copy = response.clone();
+        return cacheReady.then(cache => cache.put(shellUrl, copy));
+      }).catch(() => undefined));
+      event.respondWith((async () => {
+        let timer;
+        const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(null), 2000); });
+        const live = await Promise.race([fresh, timeout]);
+        clearTimeout(timer);
+        if (live) return live;
+        const cached = await cacheReady.then(cache => cache.match(shellUrl)).catch(() => null);
+        return await isAppShell(cached) ? cached : loadingPage();
+      })());
+      return;
+    }
     // Never replace our UI with a hosting provider's wake-up/error page.
     event.waitUntil((async () => {
       try {

@@ -16,7 +16,7 @@ import { useLanguage } from '../context/LanguageContext.jsx';
 import { normalizeDigits, parseLocalizedNumber } from '../utils/numberInput.js';
 import { compressProfileImage } from '../utils/imageUpload.js';
 import { getCacheVersion } from '../services/cache.js';
-import { countAfterMark, isOutsideCustomSchedule, previewPackageMove, attachAttendanceRecords, isAttendanceInCycle, getUnassignedAttendance, attendanceCycleStart, authoritativeField, packageCounter, countAttendanceForCycle, mergeCurrentAttendanceState, isAttendanceSubscriptionExpired } from '../utils/attendanceRecords.js';
+import { countAfterMark, isOutsideCustomSchedule, previewPackageMove, attachAttendanceRecords, isAttendanceInCycle, getUnassignedAttendance, attendanceCycleStart, authoritativeField, packageCounter, countAttendanceForCycle, mergeCurrentAttendanceState, isAttendanceSubscriptionExpired, isMakeupWeek } from '../utils/attendanceRecords.js';
 import { formatPlayerNoteTimestamp } from '../utils/playerNoteTimestamp.js';
 import { parseManualAttendanceDue } from '../utils/attendanceDue.js';
 
@@ -462,7 +462,24 @@ const AttendancePage = () => {
   const selectedPlayerMutationSequenceRef = useRef(0);
   const pendingSelectedPlayerMutationRef = useRef('');
   const { language, t } = useLanguage();
-  const todayDateValue = getLocalDateValue();
+  const [todayDateValue, setTodayDateValue] = useState(() => getLocalDateValue());
+  useEffect(() => {
+    let timer;
+    const syncDay = () => {
+      clearTimeout(timer);
+      const now = new Date();
+      setTodayDateValue(getLocalDateValue(now));
+      const midnight = new Date(now);
+      midnight.setHours(24, 0, 0, 0);
+      timer = setTimeout(syncDay, midnight - now + 100);
+    };
+    syncDay();
+    document.addEventListener('visibilitychange', syncDay);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', syncDay);
+    };
+  }, []);
   const attendanceRangeStartValue = getAttendanceRangeStartValue();
   const isViewingToday = selectedAttendanceDate === todayDateValue;
   const isAttendanceDateOutOfRange = selectedAttendanceDate < attendanceRangeStartValue || selectedAttendanceDate > todayDateValue;
@@ -3515,7 +3532,12 @@ const AttendancePage = () => {
                           {moneyState && (
                             <em className={moneyState.className}>{moneyState.label}</em>
                           )}
-                          {isExpired && (
+                          {isExpired && isMakeupWeek(player) ? (
+                            <span className="attendance-expiry-stack">
+                              <em className="attendance-makeup-week">Makeup Week</em>
+                              <em className="attendance-expired-badge">Expired</em>
+                            </span>
+                          ) : isExpired && (
                             <em className="attendance-expired-badge">{player.subscriptionNeedsAttention ? 'Review' : 'Expired'}</em>
                           )}
                           {isFrozen && (

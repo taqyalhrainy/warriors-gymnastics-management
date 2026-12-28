@@ -3704,6 +3704,22 @@ body.attendance-touch-dragging {
   box-shadow: inset 0 0 8px white, 0 2px 8px rgba(2, 132, 199, 0.22);
 }
 
+.attendance-player-main .attendance-expiry-stack {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.attendance-player-main .attendance-makeup-week {
+  background: #ffdf47;
+  border: 1px solid #e6b800;
+  color: #513700;
+  text-align: center;
+  line-height: 1.2;
+}
+
 .attendance-expired-badge {
   width: fit-content;
   padding: 3px 9px;
